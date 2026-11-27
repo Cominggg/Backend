@@ -16,11 +16,17 @@ import org.springframework.stereotype.Component;
 public class WithdrawnIdentityHasher {
 
     private static final String ALGORITHM = "HmacSHA256";
+    /** HMAC-SHA256 출력 길이와 같은 32바이트 이상만 허용한다 (`openssl rand -base64 32`로 생성) */
+    private static final int MIN_KEY_BYTES = 32;
 
     private final SecretKeySpec key;
 
     public WithdrawnIdentityHasher(@Value("${app.withdrawn-identity.hmac-key}") String hmacKey) {
-        this.key = new SecretKeySpec(hmacKey.getBytes(StandardCharsets.UTF_8), ALGORITHM);
+        byte[] keyBytes = hmacKey.getBytes(StandardCharsets.UTF_8);
+        if (keyBytes.length < MIN_KEY_BYTES) {
+            throw new IllegalStateException("WITHDRAWN_ID_HMAC_KEY는 " + MIN_KEY_BYTES + "바이트 이상이어야 합니다.");
+        }
+        this.key = new SecretKeySpec(keyBytes, ALGORITHM);
     }
 
     /**
