@@ -129,6 +129,13 @@ public class User extends BaseTimeEntity {
                 && !LocalDateTime.now().isBefore(suspendedUntil);
     }
 
+    /**
+     * 지금 정지 기간 중인지 확인한다. 정지 기간이 지났지만 아직 해제되지 않은 회원은 false.
+     */
+    public boolean isUnderSuspension() {
+        return status == UserStatus.SUSPENDED && !isSuspensionExpired();
+    }
+
     private void clearSuspension() {
         this.suspendedUntil = null;
         this.suspensionReason = null;

@@ -1,7 +1,6 @@
 package com.Coming.Backend.auth.service;
 
 import com.Coming.Backend.auth.entity.User;
-import com.Coming.Backend.auth.entity.UserStatus;
 import com.Coming.Backend.auth.entity.WithdrawnIdentity;
 import com.Coming.Backend.auth.exception.RejoinRestrictedException;
 import com.Coming.Backend.auth.repository.WithdrawnIdentityRepository;
@@ -30,7 +29,7 @@ public class WithdrawnIdentityService {
     @Transactional
     public void retain(User user, LocalDateTime withdrawnAt) {
         String identityHash = withdrawnIdentityHasher.hash(user.getProvider(), user.getProviderId());
-        WithdrawnIdentity identity = isUnderSuspension(user)
+        WithdrawnIdentity identity = user.isUnderSuspension()
                 ? WithdrawnIdentity.suspended(identityHash, user.getSuspendedUntil(), withdrawnAt)
                 : WithdrawnIdentity.general(identityHash, withdrawnAt);
         withdrawnIdentityRepository.save(identity);
@@ -61,9 +60,5 @@ public class WithdrawnIdentityService {
     @Transactional
     public int deleteExpired() {
         return withdrawnIdentityRepository.deleteExpired(LocalDateTime.now());
-    }
-
-    private boolean isUnderSuspension(User user) {
-        return user.getStatus() == UserStatus.SUSPENDED && !user.isSuspensionExpired();
     }
 }
