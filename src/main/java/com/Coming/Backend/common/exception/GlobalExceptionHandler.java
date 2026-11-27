@@ -1,5 +1,6 @@
 package com.Coming.Backend.common.exception;
 
+import com.Coming.Backend.auth.exception.RejoinRestrictedException;
 import com.Coming.Backend.auth.exception.UserSuspendedException;
 import com.Coming.Backend.common.discord.DiscordNotifier;
 import jakarta.servlet.http.HttpServletRequest;
@@ -50,6 +51,18 @@ public class GlobalExceptionHandler {
         log.warn("BusinessException — code: {}, message: {}", errorCode.name(), errorCode.getMessage());
         discordNotifier.notifyFourXx(request, errorCode);
         return ResponseEntity.status(errorCode.getStatus()).body(UserSuspendedErrorResponse.of(e));
+    }
+
+    /**
+     * 재가입 제한 응답에는 클라이언트가 다시 가입할 수 있는 시점을 안내할 수 있도록 보관 만료 시각을 함께 내려준다.
+     */
+    @ExceptionHandler(RejoinRestrictedException.class)
+    public ResponseEntity<RejoinRestrictedErrorResponse> handleRejoinRestricted(RejoinRestrictedException e,
+            HttpServletRequest request) {
+        ErrorCode errorCode = e.getErrorCode();
+        log.warn("BusinessException — code: {}, message: {}", errorCode.name(), errorCode.getMessage());
+        discordNotifier.notifyFourXx(request, errorCode);
+        return ResponseEntity.status(errorCode.getStatus()).body(RejoinRestrictedErrorResponse.of(e));
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
