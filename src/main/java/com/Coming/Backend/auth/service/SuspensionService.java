@@ -60,8 +60,11 @@ public class SuspensionService {
         }
     }
 
+    /**
+     * 탈퇴와 동시에 처리되면 탈퇴를 되돌려 쓰지 않도록 행을 잠그고 조회한다.
+     */
     private User findNotWithdrawnUser(Long userId) {
-        return userRepository.findById(userId)
+        return userRepository.findByIdForUpdate(userId)
                 .filter(user -> user.getStatus() != UserStatus.INACTIVE)
                 .orElseThrow(UserNotFoundException::new);
     }

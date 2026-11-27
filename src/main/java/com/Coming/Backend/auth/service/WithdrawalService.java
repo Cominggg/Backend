@@ -51,7 +51,8 @@ public class WithdrawalService {
         inquiryRepository.deleteByUserId(userId);
         ratingRepository.deleteByUserId(userId);
 
-        User user = userRepository.findById(userId)
+        // 같은 회원의 정지와 동시에 처리되면 정지 여부를 잘못 읽어 재가입 제한이 빠질 수 있어 행을 잠근다
+        User user = userRepository.findByIdForUpdate(userId)
                 .filter(found -> found.getStatus() != UserStatus.INACTIVE)
                 .orElseThrow(UserNotFoundException::new);
         requestAppleTokenRevoke(user);

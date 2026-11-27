@@ -80,7 +80,7 @@ class WithdrawalServiceTest {
     void should_delete_user_data_and_clear_personal_info_and_all_sessions_when_withdraw() {
         // given
         User user = buildUser("google", null);
-        given(userRepository.findById(USER_ID)).willReturn(Optional.of(user));
+        given(userRepository.findByIdForUpdate(USER_ID)).willReturn(Optional.of(user));
 
         // when
         withdrawalService.withdraw(USER_ID);
@@ -102,7 +102,7 @@ class WithdrawalServiceTest {
     void should_publish_apple_token_revoke_event_and_keep_token_when_apple_user_withdraws() {
         // given
         User user = buildUser("apple", "apple-refresh-token");
-        given(userRepository.findById(USER_ID)).willReturn(Optional.of(user));
+        given(userRepository.findByIdForUpdate(USER_ID)).willReturn(Optional.of(user));
 
         // when
         withdrawalService.withdraw(USER_ID);
@@ -117,7 +117,7 @@ class WithdrawalServiceTest {
     void should_publish_kakao_unlink_event_with_original_provider_id_when_kakao_user_withdraws() {
         // given
         User user = buildUser("kakao", null);
-        given(userRepository.findById(USER_ID)).willReturn(Optional.of(user));
+        given(userRepository.findByIdForUpdate(USER_ID)).willReturn(Optional.of(user));
 
         // when
         withdrawalService.withdraw(USER_ID);
@@ -131,7 +131,7 @@ class WithdrawalServiceTest {
     void should_not_publish_kakao_unlink_event_when_non_kakao_user_withdraws() {
         // given
         User user = buildUser("google", null);
-        given(userRepository.findById(USER_ID)).willReturn(Optional.of(user));
+        given(userRepository.findByIdForUpdate(USER_ID)).willReturn(Optional.of(user));
 
         // when
         withdrawalService.withdraw(USER_ID);
@@ -145,7 +145,7 @@ class WithdrawalServiceTest {
         // given
         User user = buildUser("kakao", null);
         user.withdraw();
-        given(userRepository.findById(USER_ID)).willReturn(Optional.of(user));
+        given(userRepository.findByIdForUpdate(USER_ID)).willReturn(Optional.of(user));
 
         // when & then
         assertThatThrownBy(() -> withdrawalService.withdraw(USER_ID))
@@ -158,7 +158,7 @@ class WithdrawalServiceTest {
     @Test
     void should_throw_UserNotFoundException_and_keep_sessions_when_user_does_not_exist() {
         // given
-        given(userRepository.findById(USER_ID)).willReturn(Optional.empty());
+        given(userRepository.findByIdForUpdate(USER_ID)).willReturn(Optional.empty());
 
         // when & then
         assertThatThrownBy(() -> withdrawalService.withdraw(USER_ID))
@@ -173,7 +173,7 @@ class WithdrawalServiceTest {
         User user = buildUser("google", null);
         LocalDateTime suspendedUntil = LocalDateTime.now().plusDays(7);
         user.suspend(suspendedUntil, ReportReason.SPAM, "도배");
-        given(userRepository.findById(USER_ID)).willReturn(Optional.of(user));
+        given(userRepository.findByIdForUpdate(USER_ID)).willReturn(Optional.of(user));
         AtomicReference<String> providerIdAtRetain = new AtomicReference<>();
         AtomicReference<UserStatus> statusAtRetain = new AtomicReference<>();
         AtomicReference<LocalDateTime> suspendedUntilAtRetain = new AtomicReference<>();
