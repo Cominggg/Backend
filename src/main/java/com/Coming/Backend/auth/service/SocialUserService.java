@@ -50,15 +50,15 @@ public class SocialUserService {
             return new SocialUser(user, false);
         }
         withdrawnIdentityService.validateRejoinAllowed(provider, userInfo.getProviderId());
-        log.info("신규 소셜 로그인 사용자 생성 — provider: {}, providerId: {}", provider, userInfo.getProviderId());
         try {
             Long userId = socialUserCreator.create(provider, userInfo);
+            log.info("신규 소셜 로그인 사용자 생성 — provider: {}, userId: {}", provider, userId);
             return new SocialUser(userRepository.findById(userId).orElseThrow(), true);
         } catch (DataIntegrityViolationException e) {
             if (!isProviderIdDuplicate(e)) {
                 throw e;
             }
-            log.info("동시 최초 로그인 경합 — 기존 사용자 재조회. provider: {}, providerId: {}", provider, userInfo.getProviderId());
+            log.info("동시 최초 로그인 경합 — 기존 사용자 재조회. provider: {}", provider);
             User user = userRepository.findByProviderAndProviderId(provider, userInfo.getProviderId())
                     .orElseThrow(() -> e);
             return new SocialUser(user, false);
