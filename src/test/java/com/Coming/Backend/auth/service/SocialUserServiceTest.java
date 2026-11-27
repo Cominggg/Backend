@@ -5,13 +5,16 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.verify;
 
 import com.Coming.Backend.auth.entity.User;
 import com.Coming.Backend.auth.entity.UserRole;
 import com.Coming.Backend.auth.entity.UserStatus;
+import com.Coming.Backend.auth.exception.RejoinRestrictedException;
 import com.Coming.Backend.auth.exception.UserSuspendedException;
 import com.Coming.Backend.auth.oauth2.GoogleOAuth2UserInfo;
 import com.Coming.Backend.auth.oauth2.KakaoOAuth2UserInfo;
@@ -28,6 +31,7 @@ import java.util.Optional;
 import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -44,6 +48,9 @@ class SocialUserServiceTest {
 
     @Mock
     private SocialUserCreator socialUserCreator;
+
+    @Mock
+    private WithdrawnIdentityService withdrawnIdentityService;
 
     private static final String GOOGLE = "google";
     private static final String GOOGLE_PROVIDER_ID = "google-provider-id-001";
@@ -90,6 +97,19 @@ class SocialUserServiceTest {
         assertThat(existingUser.getEmail()).isEqualTo(GOOGLE_EMAIL);
         assertThat(existingUser.getRole()).isEqualTo(UserRole.USER);
         verify(socialUserCreator, never()).create(any(), any());
+    }
+
+    @Test
+    void should_not_validate_rejoin_when_existing_user_logs_in() {
+        // given
+        given(userRepository.findByProviderAndProviderId(GOOGLE, GOOGLE_PROVIDER_ID))
+                .willReturn(Optional.of(buildGoogleUser(UserStatus.ACTIVE)));
+
+        // when
+        socialUserService.findOrCreate(GOOGLE, googleUserInfo());
+
+        // then
+        verify(withdrawnIdentityService, never()).validateRejoinAllowed(any(), any());
     }
 
     @Test
@@ -169,6 +189,45 @@ class SocialUserServiceTest {
         // then
         assertThat(result.user()).isSameAs(createdUser);
         assertThat(result.isNewUser()).isTrue();
+    }
+
+    @Test
+    void should_validate_rejoin_before_creating_user_when_user_not_found() {
+        // given
+        OAuth2UserInfo userInfo = kakaoUserInfo();
+        given(userRepository.findByProviderAndProviderId(KAKAO, KAKAO_PROVIDER_ID))
+                .willReturn(Optional.empty());
+        given(socialUserCreator.create(KAKAO, userInfo)).willReturn(10L);
+        given(userRepository.findById(10L)).willReturn(Optional.of(User.builder()
+                .id(10L)
+                .provider(KAKAO)
+                .providerId(KAKAO_PROVIDER_ID)
+                .role(UserRole.PENDING)
+                .status(UserStatus.ACTIVE)
+                .build()));
+
+        // when
+        socialUserService.findOrCreate(KAKAO, userInfo);
+
+        // then
+        InOrder inOrder = inOrder(withdrawnIdentityService, socialUserCreator);
+        inOrder.verify(withdrawnIdentityService).validateRejoinAllowed(KAKAO, KAKAO_PROVIDER_ID);
+        inOrder.verify(socialUserCreator).create(KAKAO, userInfo);
+    }
+
+    @Test
+    void should_propagate_RejoinRestrictedException_and_not_create_user_when_rejoin_is_restricted() {
+        // given
+        RejoinRestrictedException restricted = new RejoinRestrictedException(LocalDateTime.now().plusDays(30));
+        given(userRepository.findByProviderAndProviderId(KAKAO, KAKAO_PROVIDER_ID))
+                .willReturn(Optional.empty());
+        willThrow(restricted).given(withdrawnIdentityService).validateRejoinAllowed(KAKAO, KAKAO_PROVIDER_ID);
+
+        // when & then
+        assertThatThrownBy(() -> socialUserService.findOrCreate(KAKAO, kakaoUserInfo()))
+                .isSameAs(restricted)
+                .hasMessage(ErrorCode.REJOIN_RESTRICTED.getMessage());
+        verify(socialUserCreator, never()).create(any(), any());
     }
 
     @Test
@@ -312,6 +371,20 @@ class SocialUserServiceTest {
                 new AppleUserInfo(Map.of("sub", APPLE_PROVIDER_ID)), "new-apple-refresh-token"))
                 .isInstanceOf(UserSuspendedException.class);
         assertThat(suspendedUser.getAppleRefreshToken()).isEqualTo("old-apple-refresh-token");
+    }
+
+    @Test
+    void should_propagate_RejoinRestrictedException_and_not_create_user_when_apple_rejoin_is_restricted() {
+        // given
+        given(userRepository.findByProviderAndProviderId("apple", APPLE_PROVIDER_ID)).willReturn(Optional.empty());
+        willThrow(new RejoinRestrictedException(LocalDateTime.now().plusDays(30)))
+                .given(withdrawnIdentityService).validateRejoinAllowed("apple", APPLE_PROVIDER_ID);
+
+        // when & then
+        assertThatThrownBy(() -> socialUserService.findOrCreateAppleUser(
+                new AppleUserInfo(Map.of("sub", APPLE_PROVIDER_ID)), "new-apple-refresh-token"))
+                .isInstanceOf(RejoinRestrictedException.class);
+        verify(socialUserCreator, never()).create(any(), any());
     }
 
     // -------------------------------------------------------------------------

@@ -2,6 +2,7 @@ package com.Coming.Backend.auth.service;
 
 import com.Coming.Backend.auth.entity.User;
 import com.Coming.Backend.auth.entity.UserStatus;
+import com.Coming.Backend.auth.exception.RejoinRestrictedException;
 import com.Coming.Backend.auth.exception.UserSuspendedException;
 import com.Coming.Backend.auth.oauth2.OAuth2UserInfo;
 import com.Coming.Backend.auth.repository.UserRepository;
@@ -25,15 +26,17 @@ public class SocialUserService {
 
     private final UserRepository userRepository;
     private final SocialUserCreator socialUserCreator;
+    private final WithdrawnIdentityService withdrawnIdentityService;
 
     public record SocialUser(User user, boolean isNewUser) {}
 
     /**
      * 소셜 제공자 식별자로 회원을 조회하고, 없으면 PENDING 회원으로 생성한다.
      * 정지(SUSPENDED) 회원은 정지 기간이 지났으면 자동 해제하고, 아니면 로그인을 막는다.
-     * 탈퇴 회원은 provider_id가 바뀌어 조회되지 않으므로 새 회원으로 생성된다.
+     * 탈퇴 회원은 provider_id가 바뀌어 조회되지 않으므로 새 회원으로 생성된다. 단, 정지 중 탈퇴한 회원은 보관 기간 동안 가입을 거부한다.
      *
      * @throws UserSuspendedException 정지 중인 계정인 경우
+     * @throws RejoinRestrictedException 정지 중 탈퇴 후 보관 기간 안에 다시 가입하려는 경우
      */
     @Transactional
     public SocialUser findOrCreate(String provider, OAuth2UserInfo userInfo) {
@@ -46,6 +49,7 @@ public class SocialUserService {
             updateEmailIfPresent(user, userInfo);
             return new SocialUser(user, false);
         }
+        withdrawnIdentityService.validateRejoinAllowed(provider, userInfo.getProviderId());
         log.info("신규 소셜 로그인 사용자 생성 — provider: {}, providerId: {}", provider, userInfo.getProviderId());
         try {
             Long userId = socialUserCreator.create(provider, userInfo);
@@ -66,6 +70,7 @@ public class SocialUserService {
      * 로그인할 때마다 최신 값으로 덮어쓴다.
      *
      * @throws UserSuspendedException 정지 중인 계정인 경우
+     * @throws RejoinRestrictedException 정지 중 탈퇴 후 보관 기간 안에 다시 가입하려는 경우
      */
     @Transactional
     public SocialUser findOrCreateAppleUser(OAuth2UserInfo userInfo, String appleRefreshToken) {
