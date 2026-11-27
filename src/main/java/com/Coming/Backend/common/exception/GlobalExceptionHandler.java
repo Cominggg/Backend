@@ -47,10 +47,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(UserSuspendedException.class)
     public ResponseEntity<UserSuspendedErrorResponse> handleUserSuspended(UserSuspendedException e,
             HttpServletRequest request) {
-        ErrorCode errorCode = e.getErrorCode();
-        log.warn("BusinessException — code: {}, message: {}", errorCode.name(), errorCode.getMessage());
-        discordNotifier.notifyFourXx(request, errorCode);
-        return ResponseEntity.status(errorCode.getStatus()).body(UserSuspendedErrorResponse.of(e));
+        return respondWithAlert(e, request, UserSuspendedErrorResponse.of(e));
     }
 
     /**
@@ -59,10 +56,17 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(RejoinRestrictedException.class)
     public ResponseEntity<RejoinRestrictedErrorResponse> handleRejoinRestricted(RejoinRestrictedException e,
             HttpServletRequest request) {
+        return respondWithAlert(e, request, RejoinRestrictedErrorResponse.of(e));
+    }
+
+    /**
+     * 부가 정보가 붙는 4xx 응답을 경고 로그·Discord 알림과 함께 내려준다.
+     */
+    private <T> ResponseEntity<T> respondWithAlert(BusinessException e, HttpServletRequest request, T body) {
         ErrorCode errorCode = e.getErrorCode();
         log.warn("BusinessException — code: {}, message: {}", errorCode.name(), errorCode.getMessage());
         discordNotifier.notifyFourXx(request, errorCode);
-        return ResponseEntity.status(errorCode.getStatus()).body(RejoinRestrictedErrorResponse.of(e));
+        return ResponseEntity.status(errorCode.getStatus()).body(body);
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
