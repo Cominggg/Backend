@@ -1,5 +1,6 @@
 package com.Coming.Backend.auth.oauth2;
 
+import com.Coming.Backend.auth.exception.RejoinRestrictedException;
 import com.Coming.Backend.auth.exception.UserSuspendedException;
 import com.Coming.Backend.auth.service.SocialUserService;
 import com.Coming.Backend.auth.service.SocialUserService.SocialUser;
@@ -27,18 +28,18 @@ public class CustomOAuth2UserService extends DefaultOAuth2UserService {
     }
 
     /**
-     * 제공자 응답 attributes로 회원을 조회·생성한다. 정지 계정은 OAuth2FailureHandler가 처리하도록
-     * OAuth2AuthenticationException(USER_SUSPENDED)으로 변환한다.
+     * 제공자 응답 attributes로 회원을 조회·생성한다. 정지 계정·재가입 제한은 OAuth2FailureHandler가 처리하도록
+     * 해당 에러 코드의 OAuth2AuthenticationException으로 변환한다.
      */
     CustomOAuth2User toCustomOAuth2User(String provider, Map<String, Object> attributes) {
         OAuth2UserInfo userInfo = resolveUserInfo(provider, attributes);
         try {
             SocialUser result = socialUserService.findOrCreate(provider, userInfo);
             return new CustomOAuth2User(result.user(), attributes, result.isNewUser());
-        } catch (UserSuspendedException e) {
-            // 정지 기간·사유는 OAuth2FailureHandler가 cause에서 꺼내 리다이렉트 쿼리로 전달한다.
-            throw new OAuth2AuthenticationException(
-                    new OAuth2Error(ErrorCode.USER_SUSPENDED.name()), ErrorCode.USER_SUSPENDED.getMessage(), e);
+        } catch (UserSuspendedException | RejoinRestrictedException e) {
+            // 정지 기간·사유, 재가입 가능 시점은 OAuth2FailureHandler가 cause에서 꺼내 리다이렉트 쿼리로 전달한다.
+            ErrorCode errorCode = e.getErrorCode();
+            throw new OAuth2AuthenticationException(new OAuth2Error(errorCode.name()), errorCode.getMessage(), e);
         }
     }
 
