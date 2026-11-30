@@ -108,6 +108,9 @@ app:
       private-key: ${APPLE_PRIVATE_KEY:}
   cookie:
     secure: true
+  withdrawn-identity:
+    # 탈퇴 회원 소셜 식별자 HMAC 키. 보관 기간(최대 1년) 안에는 바꾸지 않는다
+    hmac-key: ${WITHDRAWN_ID_HMAC_KEY}
 
 data-pipeline:
   base-url: ${DATA_PIPELINE_BASE_URL:http://localhost:8000}

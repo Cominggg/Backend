@@ -11,6 +11,7 @@ import com.Coming.Backend.auth.repository.UserRepository;
 import com.Coming.Backend.calendar.repository.UserConcertCalendarRepository;
 import com.Coming.Backend.inquiry.repository.InquiryRepository;
 import com.Coming.Backend.rating.repository.RatingRepository;
+import java.time.LocalDateTime;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
@@ -33,11 +34,12 @@ public class WithdrawalService {
     private final InquiryRepository inquiryRepository;
     private final RatingRepository ratingRepository;
     private final TokenRepository tokenRepository;
+    private final WithdrawnIdentityService withdrawnIdentityService;
     private final ApplicationEventPublisher eventPublisher;
 
     /**
      * 회원의 팔로우·캘린더·문의·별점을 삭제하고 개인정보를 파기한 뒤 모든 기기의 세션을 삭제한다.
-     * 게시글·댓글은 남기고 작성자 닉네임만 비운다.
+     * 게시글·댓글은 남기고 작성자 닉네임만 비운다. 재가입 제한 확인용 소셜 식별자 해시는 보관 기간 동안 따로 남긴다.
      * Apple·Kakao 회원이면 커밋 후 연결 끊기를 요청한다(외부 호출을 트랜잭션 밖으로 분리, 실패해도 탈퇴는 유지).
      *
      * @throws UserNotFoundException 존재하지 않거나 이미 탈퇴한 회원인 경우
@@ -49,11 +51,14 @@ public class WithdrawalService {
         inquiryRepository.deleteByUserId(userId);
         ratingRepository.deleteByUserId(userId);
 
-        User user = userRepository.findById(userId)
+        // 같은 회원의 정지와 동시에 처리되면 정지 여부를 잘못 읽어 재가입 제한이 빠질 수 있어 행을 잠근다
+        User user = userRepository.findByIdForUpdate(userId)
                 .filter(found -> found.getStatus() != UserStatus.INACTIVE)
                 .orElseThrow(UserNotFoundException::new);
         requestAppleTokenRevoke(user);
         requestKakaoUnlink(user);
+        // withdraw()가 정지 정보와 provider_id를 지우므로 그 전에 보관한다
+        withdrawnIdentityService.retain(user, LocalDateTime.now());
         user.withdraw();
         userRepository.flush();
         tokenRepository.deleteAllSessions(userId);

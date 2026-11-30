@@ -1,6 +1,7 @@
 package com.Coming.Backend.common.exception;
 
 import com.Coming.Backend.auth.exception.InvalidTokenException;
+import com.Coming.Backend.auth.exception.RejoinRestrictedException;
 import com.Coming.Backend.auth.exception.UserSuspendedException;
 import com.Coming.Backend.common.discord.DiscordNotifier;
 import com.Coming.Backend.concert.exception.ConcertNotFoundException;
@@ -120,6 +121,24 @@ class GlobalExceptionHandlerTest {
 
         // then
         assertThat(json).contains("\"suspendedUntil\":null");
+    }
+
+    @Test
+    void should_return_rejoin_available_at_and_notify_discord_when_rejoin_restricted_exception_thrown() {
+        // given
+        LocalDateTime rejoinAvailableAt = LocalDateTime.of(2026, 12, 27, 9, 0, 0);
+        RejoinRestrictedException exception = new RejoinRestrictedException(rejoinAvailableAt);
+
+        // when
+        ResponseEntity<RejoinRestrictedErrorResponse> response = handler.handleRejoinRestricted(exception, request);
+
+        // then
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().code()).isEqualTo("REJOIN_RESTRICTED");
+        assertThat(response.getBody().message()).isEqualTo(ErrorCode.REJOIN_RESTRICTED.getMessage());
+        assertThat(response.getBody().rejoinAvailableAt()).isEqualTo(rejoinAvailableAt);
+        then(discordNotifier).should().notifyFourXx(request, ErrorCode.REJOIN_RESTRICTED);
     }
 
     @Test

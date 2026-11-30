@@ -6,6 +6,7 @@ import com.Coming.Backend.auth.entity.User;
 import com.Coming.Backend.auth.entity.UserRole;
 import com.Coming.Backend.auth.entity.UserStatus;
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
@@ -83,5 +84,29 @@ class UserRepositoryTest {
 
         // then
         assertThat(result.getContent()).extracting(User::getId).containsExactly(literal.getId());
+    }
+
+    @Test
+    void should_return_user_when_find_by_id_for_update_with_saved_id() {
+        // given
+        User user = saveUser("repo-test-8", "lock.fan@example.com", "락회원", UserStatus.ACTIVE);
+
+        // when
+        Optional<User> result = userRepository.findByIdForUpdate(user.getId());
+
+        // then
+        assertThat(result).get().extracting(User::getId).isEqualTo(user.getId());
+    }
+
+    @Test
+    void should_return_empty_when_find_by_id_for_update_with_unknown_id() {
+        // given
+        Long unknownId = Long.MAX_VALUE;
+
+        // when
+        Optional<User> result = userRepository.findByIdForUpdate(unknownId);
+
+        // then
+        assertThat(result).isEmpty();
     }
 }

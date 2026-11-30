@@ -65,7 +65,7 @@ class SuspensionServiceTest {
     void should_suspend_user_and_delete_all_sessions_and_publish_notice_when_suspend() {
         // given
         User user = buildUser(UserStatus.ACTIVE, EMAIL);
-        given(userRepository.findById(USER_ID)).willReturn(Optional.of(user));
+        given(userRepository.findByIdForUpdate(USER_ID)).willReturn(Optional.of(user));
         SuspensionCommand command = new SuspensionCommand(SuspensionDuration.DAYS_7, ReportReason.SPAM, "도배");
 
         // when
@@ -90,7 +90,7 @@ class SuspensionServiceTest {
     void should_set_null_until_when_permanent_suspension() {
         // given
         User user = buildUser(UserStatus.ACTIVE, EMAIL);
-        given(userRepository.findById(USER_ID)).willReturn(Optional.of(user));
+        given(userRepository.findByIdForUpdate(USER_ID)).willReturn(Optional.of(user));
 
         // when
         suspensionService.suspend(USER_ID,
@@ -105,7 +105,7 @@ class SuspensionServiceTest {
     void should_not_publish_notice_when_user_has_no_email() {
         // given
         User user = buildUser(UserStatus.ACTIVE, null);
-        given(userRepository.findById(USER_ID)).willReturn(Optional.of(user));
+        given(userRepository.findByIdForUpdate(USER_ID)).willReturn(Optional.of(user));
 
         // when
         suspensionService.suspend(USER_ID,
@@ -120,7 +120,7 @@ class SuspensionServiceTest {
     void should_not_publish_notice_when_user_email_is_blank() {
         // given
         User user = buildUser(UserStatus.ACTIVE, " ");
-        given(userRepository.findById(USER_ID)).willReturn(Optional.of(user));
+        given(userRepository.findByIdForUpdate(USER_ID)).willReturn(Optional.of(user));
 
         // when
         suspensionService.suspend(USER_ID,
@@ -133,7 +133,7 @@ class SuspensionServiceTest {
     @Test
     void should_throw_UserNotFoundException_when_suspending_withdrawn_user() {
         // given
-        given(userRepository.findById(USER_ID)).willReturn(Optional.of(buildUser(UserStatus.INACTIVE, null)));
+        given(userRepository.findByIdForUpdate(USER_ID)).willReturn(Optional.of(buildUser(UserStatus.INACTIVE, null)));
 
         // when & then
         assertThatThrownBy(() -> suspensionService.suspend(USER_ID,
@@ -145,7 +145,7 @@ class SuspensionServiceTest {
     @Test
     void should_throw_UserNotFoundException_when_suspending_nonexistent_user() {
         // given
-        given(userRepository.findById(USER_ID)).willReturn(Optional.empty());
+        given(userRepository.findByIdForUpdate(USER_ID)).willReturn(Optional.empty());
 
         // when & then
         assertThatThrownBy(() -> suspensionService.suspend(USER_ID,
@@ -162,7 +162,7 @@ class SuspensionServiceTest {
         // given
         User user = buildUser(UserStatus.ACTIVE, EMAIL);
         user.suspend(null, ReportReason.SPAM, null);
-        given(userRepository.findById(USER_ID)).willReturn(Optional.of(user));
+        given(userRepository.findByIdForUpdate(USER_ID)).willReturn(Optional.of(user));
 
         // when
         suspensionService.unsuspend(USER_ID);
@@ -176,7 +176,7 @@ class SuspensionServiceTest {
     void should_keep_active_when_unsuspend_active_user() {
         // given
         User user = buildUser(UserStatus.ACTIVE, EMAIL);
-        given(userRepository.findById(USER_ID)).willReturn(Optional.of(user));
+        given(userRepository.findByIdForUpdate(USER_ID)).willReturn(Optional.of(user));
 
         // when
         suspensionService.unsuspend(USER_ID);
@@ -188,7 +188,7 @@ class SuspensionServiceTest {
     @Test
     void should_throw_UserNotFoundException_when_unsuspending_withdrawn_user() {
         // given
-        given(userRepository.findById(USER_ID)).willReturn(Optional.of(buildUser(UserStatus.INACTIVE, null)));
+        given(userRepository.findByIdForUpdate(USER_ID)).willReturn(Optional.of(buildUser(UserStatus.INACTIVE, null)));
 
         // when & then
         assertThatThrownBy(() -> suspensionService.unsuspend(USER_ID))
