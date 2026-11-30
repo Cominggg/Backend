@@ -4,7 +4,9 @@ import com.Coming.Backend.auth.entity.User;
 import com.Coming.Backend.auth.entity.UserStatus;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -15,6 +17,14 @@ import java.util.Optional;
 public interface UserRepository extends JpaRepository<User, Long> {
 
     Optional<User> findByProviderAndProviderId(String provider, String providerId);
+
+    /**
+     * 회원 행에 쓰기 락을 걸고 조회한다. 정지·정지 해제·탈퇴가 같은 회원을 동시에 처리할 때
+     * 나중 트랜잭션이 앞선 변경을 덮어쓰지 않도록 한 번에 하나씩 처리한다.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT u FROM User u WHERE u.id = :id")
+    Optional<User> findByIdForUpdate(@Param("id") Long id);
 
     List<User> findAllByIdIn(Collection<Long> ids);
 

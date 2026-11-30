@@ -140,4 +140,47 @@ class UserTest {
         // when & then
         assertThat(user.isSuspensionExpired()).isFalse();
     }
+
+    // -------------------------------------------------------------------------
+    // isUnderSuspension
+    // -------------------------------------------------------------------------
+
+    @Test
+    void should_return_true_when_suspension_period_remains_for_under_suspension() {
+        // given
+        User user = buildActiveUser();
+        user.suspend(LocalDateTime.now().plusDays(1), ReportReason.SPAM, null);
+
+        // when & then
+        assertThat(user.isUnderSuspension()).isTrue();
+    }
+
+    @Test
+    void should_return_true_when_suspension_is_permanent_for_under_suspension() {
+        // given
+        User user = buildActiveUser();
+        user.suspend(null, ReportReason.SPAM, null);
+
+        // when & then
+        assertThat(user.isUnderSuspension()).isTrue();
+    }
+
+    @Test
+    void should_return_false_when_suspended_user_period_has_passed_for_under_suspension() {
+        // given
+        User user = buildActiveUser();
+        user.suspend(LocalDateTime.now().minusSeconds(1), ReportReason.SPAM, null);
+
+        // when & then
+        assertThat(user.isUnderSuspension()).isFalse();
+    }
+
+    @Test
+    void should_return_false_when_active_user_given_for_under_suspension() {
+        // given
+        User user = buildActiveUser();
+
+        // when & then
+        assertThat(user.isUnderSuspension()).isFalse();
+    }
 }

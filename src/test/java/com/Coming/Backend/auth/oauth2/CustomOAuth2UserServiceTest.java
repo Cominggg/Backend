@@ -11,11 +11,13 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import com.Coming.Backend.auth.entity.User;
 import com.Coming.Backend.auth.entity.UserRole;
 import com.Coming.Backend.auth.entity.UserStatus;
+import com.Coming.Backend.auth.exception.RejoinRestrictedException;
 import com.Coming.Backend.auth.exception.UserSuspendedException;
 import com.Coming.Backend.auth.service.SocialUserService;
 import com.Coming.Backend.auth.service.SocialUserService.SocialUser;
 import com.Coming.Backend.common.exception.ErrorCode;
 import com.Coming.Backend.report.entity.ReportReason;
+import java.time.LocalDateTime;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -134,6 +136,21 @@ class CustomOAuth2UserServiceTest {
                 .hasCause(suspended)
                 .extracting(e -> ((OAuth2AuthenticationException) e).getError().getErrorCode())
                 .isEqualTo(ErrorCode.USER_SUSPENDED.name());
+    }
+
+    @Test
+    void should_throw_OAuth2AuthenticationException_with_REJOIN_RESTRICTED_when_rejoin_restricted_user_logs_in() {
+        // given
+        RejoinRestrictedException restricted = new RejoinRestrictedException(LocalDateTime.of(2027, 1, 2, 12, 0, 0));
+        given(socialUserService.findOrCreate(eq("kakao"), any(OAuth2UserInfo.class)))
+                .willThrow(restricted);
+
+        // when & then
+        assertThatThrownBy(() -> customOAuth2UserService.toCustomOAuth2User("kakao", KAKAO_ATTRIBUTES))
+                .isInstanceOf(OAuth2AuthenticationException.class)
+                .hasCause(restricted)
+                .extracting(e -> ((OAuth2AuthenticationException) e).getError().getErrorCode())
+                .isEqualTo(ErrorCode.REJOIN_RESTRICTED.name());
     }
 
     @Test
