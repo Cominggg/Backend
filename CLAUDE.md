@@ -32,6 +32,7 @@ com.Coming.Backend
 ├── policy/        # 약관·개인정보처리방침, 개정 안내 메일(Spring Batch)
 ├── user/          # 마이페이지 (다가오는 공연, 관람 이력, 내 문의)
 ├── inquiry/       # 문의
+├── upload/        # 이미지 업로드 (R2 presigned URL, 미연결 업로드 정리)
 ├── admin/         # 관리자
 └── common/
     ├── config/    # Security, Redis, CORS 설정
