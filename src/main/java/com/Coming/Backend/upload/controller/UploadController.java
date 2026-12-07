@@ -30,7 +30,7 @@ public class UploadController {
 
     @Operation(summary = "이미지 업로드 시작 (presigned PUT URL 발급)")
     @ApiResponse(responseCode = "400", description = "INVALID_INPUT · UPLOAD_CONTENT_TYPE_NOT_ALLOWED · UPLOAD_SIZE_EXCEEDED")
-    @ApiResponse(responseCode = "403", description = "FORBIDDEN — ADMIN 전용 purpose · USER_SUSPENDED")
+    @ApiResponse(responseCode = "403", description = "FORBIDDEN — ADMIN 전용 purpose · UPLOAD_NOT_OPEN — 공개 시각 전 PROFILE·POST · USER_SUSPENDED")
     @ApiResponse(responseCode = "429", description = "UPLOAD_LIMIT_EXCEEDED — 최근 24시간 100건 초과")
     @PostMapping
     public ResponseEntity<UploadCreateResponse> createUpload(

@@ -44,6 +44,7 @@ import com.Coming.Backend.policy.exception.PolicyNotFoundException;
 import com.Coming.Backend.policy.repository.PolicyDocumentRepository;
 import com.Coming.Backend.policy.repository.UserPolicyAgreementRepository;
 import com.Coming.Backend.report.entity.ReportReason;
+import com.Coming.Backend.upload.service.UserUploadOpenPolicy;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Optional;
@@ -84,6 +85,9 @@ class AuthServiceTest {
 
     @Mock
     private UserStatusValidator userStatusValidator;
+
+    @Mock
+    private UserUploadOpenPolicy userUploadOpenPolicy;
 
     private static final Long USER_ID = 1L;
     private static final String REFRESH_TOKEN = "valid-refresh-token";
@@ -445,6 +449,32 @@ class AuthServiceTest {
 
         // then
         assertThat(response.agreedMarketing()).isTrue();
+    }
+
+    @Test
+    void should_return_image_upload_enabled_when_member_upload_open() {
+        // given
+        given(userRepository.findById(USER_ID)).willReturn(Optional.of(buildUser()));
+        given(userUploadOpenPolicy.isOpen()).willReturn(true);
+
+        // when
+        MeResponse response = authService.getMe(USER_ID);
+
+        // then
+        assertThat(response.imageUploadEnabled()).isTrue();
+    }
+
+    @Test
+    void should_return_image_upload_disabled_when_member_upload_not_open() {
+        // given
+        given(userRepository.findById(USER_ID)).willReturn(Optional.of(buildUser()));
+        given(userUploadOpenPolicy.isOpen()).willReturn(false);
+
+        // when
+        MeResponse response = authService.getMe(USER_ID);
+
+        // then
+        assertThat(response.imageUploadEnabled()).isFalse();
     }
 
     @Test

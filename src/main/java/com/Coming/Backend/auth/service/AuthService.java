@@ -31,6 +31,7 @@ import com.Coming.Backend.policy.entity.UserPolicyAgreement;
 import com.Coming.Backend.policy.exception.PolicyNotFoundException;
 import com.Coming.Backend.policy.repository.PolicyDocumentRepository;
 import com.Coming.Backend.policy.repository.UserPolicyAgreementRepository;
+import com.Coming.Backend.upload.service.UserUploadOpenPolicy;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Optional;
@@ -54,6 +55,7 @@ public class AuthService {
     private final UserPolicyAgreementRepository userPolicyAgreementRepository;
     private final WithdrawalService withdrawalService;
     private final UserStatusValidator userStatusValidator;
+    private final UserUploadOpenPolicy userUploadOpenPolicy;
 
     /**
      * 새 로그인 세션(기기)을 만들고 그 세션의 Refresh Token을 발급한다.
@@ -281,7 +283,8 @@ public class AuthService {
                 user.getNickname(),
                 user.getBirthYear(),
                 user.getRole().name(),
-                Boolean.TRUE.equals(user.getAgreedMarketing())
+                Boolean.TRUE.equals(user.getAgreedMarketing()),
+                userUploadOpenPolicy.isOpen()
         );
     }
 }

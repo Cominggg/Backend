@@ -91,6 +91,7 @@ public enum ErrorCode {
     UPLOAD_LIMIT_EXCEEDED(HttpStatus.TOO_MANY_REQUESTS, "업로드 한도를 초과했습니다. 잠시 후 다시 시도해주세요."),
     UPLOAD_NOT_FOUND(HttpStatus.NOT_FOUND, "존재하지 않는 업로드입니다."),
     UPLOAD_OBJECT_MISSING(HttpStatus.BAD_REQUEST, "업로드한 파일을 찾을 수 없습니다. 파일을 먼저 올려주세요."),
+    UPLOAD_NOT_OPEN(HttpStatus.FORBIDDEN, "사진 올리기는 아직 열리지 않았습니다."),
 
     // Pipeline
     PIPELINE_NOT_FOUND(HttpStatus.NOT_FOUND, "Data 파이프라인에서 해당 리소스를 찾을 수 없습니다."),

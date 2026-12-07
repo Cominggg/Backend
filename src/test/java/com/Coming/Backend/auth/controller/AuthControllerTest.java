@@ -89,7 +89,7 @@ class AuthControllerTest {
     @Test
     void should_return_200_with_agreed_marketing_field_when_get_me() throws Exception {
         // given
-        given(authService.getMe(USER_ID)).willReturn(new MeResponse(USER_ID, "테스터", 1993, "USER", true));
+        given(authService.getMe(USER_ID)).willReturn(new MeResponse(USER_ID, "테스터", 1993, "USER", true, false));
 
         // when & then
         mockMvc.perform(get("/api/auth/me").accept(MediaType.APPLICATION_JSON))
