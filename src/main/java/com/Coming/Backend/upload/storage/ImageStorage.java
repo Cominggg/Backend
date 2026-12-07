@@ -3,6 +3,7 @@ package com.Coming.Backend.upload.storage;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import software.amazon.awssdk.core.sync.RequestBody;
@@ -22,6 +23,7 @@ import software.amazon.awssdk.services.s3.presigner.model.PutObjectPresignReques
 /**
  * 이미지 버킷(R2) 접근과 공개 URL 변환을 맡는다.
  */
+@Slf4j
 @Component
 public class ImageStorage {
 
@@ -105,7 +107,8 @@ public class ImageStorage {
     }
 
     /**
-     * prefix 아래에서 마지막 수정이 olderThan 이전인 객체를 최대 limit건 지운다.
+     * prefix 아래에서 마지막 수정이 olderThan 이전인 객체를 최대 limit건 지운다. 한 건이 실패해도 로그만 남기고
+     * 나머지를 계속 지운다(실패분은 다음 회차에 다시 시도).
      *
      * @return 지운 건수
      */
@@ -122,14 +125,23 @@ public class ImageStorage {
                 if (deleted >= limit) {
                     return deleted;
                 }
-                if (object.lastModified().isBefore(olderThan)) {
-                    delete(object.key());
+                if (object.lastModified().isBefore(olderThan) && deleteQuietly(object.key())) {
                     deleted++;
                 }
             }
             continuationToken = page.nextContinuationToken();
         } while (continuationToken != null);
         return deleted;
+    }
+
+    private boolean deleteQuietly(String objectKey) {
+        try {
+            delete(objectKey);
+            return true;
+        } catch (RuntimeException e) {
+            log.warn("스테이징 객체 삭제 실패 — key: {}, error: {}", objectKey, e.getMessage());
+            return false;
+        }
     }
 
     public String publicUrl(String objectKey) {

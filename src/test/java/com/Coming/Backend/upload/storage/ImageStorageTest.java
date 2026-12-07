@@ -24,6 +24,7 @@ import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.S3Configuration;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
+import software.amazon.awssdk.services.s3.model.DeleteObjectResponse;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
@@ -141,6 +142,26 @@ class ImageStorageTest {
         verify(s3Client, times(2)).deleteObject(captor.capture());
         assertThat(captor.getAllValues()).extracting(DeleteObjectRequest::key)
                 .containsExactly("incoming/old-1", "incoming/old-2");
+    }
+
+    @Test
+    void should_continue_sweeping_when_one_object_deletion_fails() {
+        // given
+        Instant cutoff = Instant.parse("2026-12-07T00:00:00Z");
+        given(s3Client.listObjectsV2(any(ListObjectsV2Request.class)))
+                .willReturn(ListObjectsV2Response.builder()
+                        .contents(object("incoming/fail", cutoff.minusSeconds(1)), object("incoming/ok", cutoff.minusSeconds(1)))
+                        .build());
+        given(s3Client.deleteObject(any(DeleteObjectRequest.class)))
+                .willThrow(S3Exception.builder().statusCode(503).build())
+                .willReturn(DeleteObjectResponse.builder().build());
+
+        // when
+        int deleted = imageStorage.deleteObjectsOlderThan("incoming/", cutoff, 500);
+
+        // then
+        assertThat(deleted).isEqualTo(1);
+        verify(s3Client, times(2)).deleteObject(any(DeleteObjectRequest.class));
     }
 
     @Test
