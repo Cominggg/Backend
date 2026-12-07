@@ -1007,7 +1007,7 @@ class AdminControllerTest {
                     "title": "점검 안내 (수정)"
                 }
                 """;
-        willDoNothing().given(adminService).updateNotice(eq(NOTICE_ID), any(AdminNoticeUpdateRequest.class));
+        willDoNothing().given(adminService).updateNotice(any(), eq(NOTICE_ID), any(AdminNoticeUpdateRequest.class));
 
         // when & then
         mockMvc.perform(patch("/api/admin/notices/{id}", NOTICE_ID)
@@ -1025,7 +1025,7 @@ class AdminControllerTest {
                 }
                 """;
         willThrow(new NoticeNotFoundException())
-                .given(adminService).updateNotice(eq(999L), any(AdminNoticeUpdateRequest.class));
+                .given(adminService).updateNotice(any(), eq(999L), any(AdminNoticeUpdateRequest.class));
 
         // when & then
         mockMvc.perform(patch("/api/admin/notices/{id}", 999L)

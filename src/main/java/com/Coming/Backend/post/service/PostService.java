@@ -3,6 +3,7 @@ package com.Coming.Backend.post.service;
 import com.Coming.Backend.auth.entity.User;
 import com.Coming.Backend.auth.repository.UserRepository;
 import com.Coming.Backend.auth.service.UserStatusValidator;
+import com.Coming.Backend.common.exception.ContentImageInvalidException;
 import com.Coming.Backend.common.exception.InvalidInputException;
 import com.Coming.Backend.common.response.PageResponse;
 import com.Coming.Backend.common.util.LikeEscapeUtils;
@@ -38,6 +39,10 @@ import com.Coming.Backend.post.repository.PostRecommendRepository;
 import com.Coming.Backend.post.repository.PostRepository;
 import com.Coming.Backend.post.util.TiptapEntityTagExtractor;
 import com.Coming.Backend.post.util.TiptapEntityTagExtractor.EntityTag;
+import com.Coming.Backend.upload.entity.ImageUploadTargetType;
+import com.Coming.Backend.upload.entity.UploadPurpose;
+import com.Coming.Backend.upload.service.ImageUploadAttachmentService;
+import com.Coming.Backend.upload.service.ImageUploadAttachmentService.AttachmentPlan;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -69,6 +74,7 @@ public class PostService {
     private final UserRepository userRepository;
     private final EntityLookupService entityLookupService;
     private final UserStatusValidator userStatusValidator;
+    private final ImageUploadAttachmentService imageUploadAttachmentService;
 
     private static final int MIN_SEARCH_QUERY_LENGTH = 2;
 
@@ -82,12 +88,14 @@ public class PostService {
      * 그 밖에 카드가 가리키는 엔티티의 실존 여부는 검증하지 않는다 — 삭제된 참조와 동일하게
      * 조회 시점에 EntityLookupService가 조용히 제외한다.
      * coverConcertId는 본문 공연 카드 중 하나여야 한다.
+     * 본문 사진은 작성자 본인이 올린 POST 업로드여야 하고(아니면 ContentImageInvalidException), 저장과 함께 이 글에 연결된다.
      */
     @Transactional
     public PostCreateResponse create(Long userId, PostCreateRequest request) {
         userStatusValidator.validateWritable(userId);
         SanitizedContent content = TiptapContentCodec.sanitize(request.content());
         List<EntityTag> tags = TiptapEntityTagExtractor.extract(content.tree());
+        AttachmentPlan imagePlan = planImages(null, userId, content);
         Set<Long> taggedConcertIds = concertIdsOf(tags);
         validateConcertsNotHidden(taggedConcertIds);
         if (request.coverConcertId() != null && !taggedConcertIds.contains(request.coverConcertId())) {
@@ -107,6 +115,7 @@ public class PostService {
                 .build();
         postRepository.save(post);
         saveEntityTags(post.getId(), tags);
+        imageUploadAttachmentService.apply(imagePlan, post.getId());
 
         return new PostCreateResponse(post.getId());
     }
@@ -283,6 +292,7 @@ public class PostService {
      * (수정 화면이 같은 카드를 다시 보내므로).
      * coverConcertId가 주어지면 최종 태그(본문에서 뽑은 태그, content가 없으면 저장된 태그)의 공개 공연이어야 한다.
      * 주어지지 않으면 기존 대표를 유지하되, content 수정으로 대표 공연 카드가 빠지면 비운다.
+     * content가 주어지면 새로 넣은 사진을 이 글에 연결하고, 본문에서 빠진 기존 사진은 커밋 직후 삭제한다.
      */
     @Transactional
     public void update(Long userId, Long id, PostUpdateRequest request) {
@@ -296,11 +306,13 @@ public class PostService {
         String contentText = null;
         List<EntityTag> tags = null;
         Set<Long> requestedConcertIds = null;
+        AttachmentPlan imagePlan = null;
         if (request.content() != null) {
             SanitizedContent content = TiptapContentCodec.sanitize(request.content());
             contentJson = content.json();
             contentText = content.text();
             tags = TiptapEntityTagExtractor.extract(content.tree());
+            imagePlan = planImages(id, userId, content);
             requestedConcertIds = concertIdsOf(tags);
         }
         validateConcertTagChanges(id, requestedConcertIds, request.coverConcertId());
@@ -310,6 +322,7 @@ public class PostService {
         if (tags != null) {
             postEntityTagRepository.deleteByPostId(id);
             saveEntityTags(id, tags);
+            imageUploadAttachmentService.apply(imagePlan, id);
         }
         post.applyCoverConcert(requestedConcertIds, request.coverConcertId());
     }
@@ -317,6 +330,7 @@ public class PostService {
     /**
      * 게시글을 삭제한다. 작성자 본인만 삭제할 수 있다.
      * 게시글이 사라지면 그 밑의 댓글·좋아요·추천은 다시 보여줄 곳이 없으므로 함께 물리 삭제한다.
+     * 본문 사진은 커밋 직후 삭제한다.
      */
     @Transactional
     public void delete(Long userId, Long id) {
@@ -343,7 +357,16 @@ public class PostService {
         commentRepository.deleteByPostId(id);
         postRecommendRepository.deleteByPostId(id);
         postEntityTagRepository.deleteByPostId(id);
+        imageUploadAttachmentService.releaseAll(ImageUploadTargetType.POST, id);
         postRepository.delete(post);
+    }
+
+    /**
+     * 본문 사진의 연결 계획을 세운다. 새 사진은 작성자 본인의 POST 업로드여야 하고, 이미 이 글에 연결된 사진은 통과한다.
+     */
+    private AttachmentPlan planImages(Long postId, Long authorId, SanitizedContent content) {
+        return imageUploadAttachmentService.plan(ImageUploadTargetType.POST, postId, content.imageSources(),
+                UploadPurpose.POST, authorId, ContentImageInvalidException::new);
     }
 
     /**

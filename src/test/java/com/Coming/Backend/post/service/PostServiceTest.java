@@ -12,16 +12,22 @@ import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 import com.Coming.Backend.auth.entity.User;
 import com.Coming.Backend.auth.exception.UserSuspendedException;
 import com.Coming.Backend.auth.repository.UserRepository;
 import com.Coming.Backend.auth.service.UserStatusValidator;
+import com.Coming.Backend.common.exception.ContentImageInvalidException;
 import com.Coming.Backend.common.exception.ContentInvalidFormatException;
 import com.Coming.Backend.common.exception.ContentTooLongException;
 import com.Coming.Backend.common.exception.ErrorCode;
 import com.Coming.Backend.common.exception.InvalidInputException;
 import com.Coming.Backend.common.response.PageResponse;
+import com.Coming.Backend.upload.entity.ImageUploadTargetType;
+import com.Coming.Backend.upload.entity.UploadPurpose;
+import com.Coming.Backend.upload.service.ImageUploadAttachmentService;
+import com.Coming.Backend.upload.service.ImageUploadAttachmentService.AttachmentPlan;
 import com.Coming.Backend.concert.entity.ConcertStatus;
 import com.Coming.Backend.post.dto.EntityCardResponse;
 import com.Coming.Backend.post.dto.PostCreateRequest;
@@ -101,6 +107,21 @@ class PostServiceTest {
     @Mock
     private UserStatusValidator userStatusValidator;
 
+    @Mock
+    private ImageUploadAttachmentService imageUploadAttachmentService;
+
+    private static final String IMAGE_URL = "https://img.comingg.com/posts/2026/12/a.webp";
+
+    private Map<String, Object> contentWithImage() {
+        return Map.of("type", "doc", "content", List.of(
+                Map.of("type", "image", "attrs", Map.of("src", IMAGE_URL, "width", 1024, "height", 768)),
+                Map.of("type", "paragraph")));
+    }
+
+    private AttachmentPlan imagePlan() {
+        return new AttachmentPlan(ImageUploadTargetType.POST, List.of(1L), List.of(), ContentImageInvalidException::new);
+    }
+
     private static final Long POST_ID = 10L;
     private static final Long AUTHOR_ID = 1L;
     private static final Long OTHER_USER_ID = 2L;
@@ -172,11 +193,11 @@ class PostServiceTest {
     }
 
     /**
-     * 허용 목록에 없는 노드(image)를 포함한 Tiptap 문서. 서식 위반 검증용.
+     * 허용 목록에 없는 노드(codeBlock)를 포함한 Tiptap 문서. 서식 위반 검증용.
      */
     private Map<String, Object> contentWithDisallowedNode() {
         return Map.of("type", "doc", "content", List.of(
-                Map.of("type", "image", "attrs", Map.of("src", "https://example.com/a.png"))
+                Map.of("type", "codeBlock", "content", List.of(Map.of("type", "text", "text", "x")))
         ));
     }
 
@@ -253,6 +274,39 @@ class PostServiceTest {
         // then
         assertThat(response.id()).isEqualTo(POST_ID);
         verify(postEntityTagRepository, never()).save(any(PostEntityTag.class));
+    }
+
+    @Test
+    void should_attach_content_images_to_saved_post_when_content_has_image_on_create() {
+        // given
+        PostCreateRequest request = new PostCreateRequest(PostCategory.FREE, "사진 글", contentWithImage(), null);
+        AttachmentPlan plan = imagePlan();
+        given(imageUploadAttachmentService.plan(eq(ImageUploadTargetType.POST), isNull(), eq(List.of(IMAGE_URL)),
+                eq(UploadPurpose.POST), eq(AUTHOR_ID), any())).willReturn(plan);
+        stubPostSaveAssigningId();
+
+        // when
+        postService.create(AUTHOR_ID, request);
+
+        // then
+        InOrder order = inOrder(postRepository, imageUploadAttachmentService);
+        order.verify(postRepository).save(any(Post.class));
+        order.verify(imageUploadAttachmentService).apply(plan, POST_ID);
+    }
+
+    @Test
+    void should_throw_content_image_invalid_before_hidden_concert_check_when_image_unusable_on_create() {
+        // given
+        PostCreateRequest request = new PostCreateRequest(PostCategory.FREE, "사진 글", contentWithImage(), null);
+        given(imageUploadAttachmentService.plan(any(), any(), any(), any(), any(), any()))
+                .willThrow(new ContentImageInvalidException());
+
+        // when & then
+        assertThatThrownBy(() -> postService.create(AUTHOR_ID, request))
+                .isInstanceOf(ContentImageInvalidException.class)
+                .hasMessage(ErrorCode.CONTENT_IMAGE_INVALID.getMessage());
+        verify(entityLookupService, never()).hasHiddenConcert(any());
+        verify(postRepository, never()).save(any(Post.class));
     }
 
     @Test
@@ -1386,6 +1440,37 @@ class PostServiceTest {
     }
 
     @Test
+    void should_sync_content_images_with_post_when_content_given_on_update() {
+        // given
+        Post post = buildPost(POST_ID, AUTHOR_ID, PostCategory.FREE, "제목", 0L);
+        given(postRepository.findById(POST_ID)).willReturn(Optional.of(post));
+        AttachmentPlan plan = imagePlan();
+        given(imageUploadAttachmentService.plan(eq(ImageUploadTargetType.POST), eq(POST_ID), eq(List.of(IMAGE_URL)),
+                eq(UploadPurpose.POST), eq(AUTHOR_ID), any())).willReturn(plan);
+        PostUpdateRequest request = new PostUpdateRequest(null, null, contentWithImage(), null);
+
+        // when
+        postService.update(AUTHOR_ID, POST_ID, request);
+
+        // then
+        verify(imageUploadAttachmentService).apply(plan, POST_ID);
+    }
+
+    @Test
+    void should_not_touch_images_when_content_is_null_on_update() {
+        // given
+        Post post = buildPost(POST_ID, AUTHOR_ID, PostCategory.FREE, "제목", 0L);
+        given(postRepository.findById(POST_ID)).willReturn(Optional.of(post));
+        PostUpdateRequest request = new PostUpdateRequest(null, "새 제목", null, null);
+
+        // when
+        postService.update(AUTHOR_ID, POST_ID, request);
+
+        // then
+        verifyNoInteractions(imageUploadAttachmentService);
+    }
+
+    @Test
     void should_not_replace_entity_tags_when_content_is_null_on_update() {
         // given
         Post post = buildPost(POST_ID, AUTHOR_ID, PostCategory.FREE, "제목", 0L);
@@ -1779,7 +1864,21 @@ class PostServiceTest {
 
         // then
         verify(postEntityTagRepository).deleteByPostId(POST_ID);
+        verify(imageUploadAttachmentService).releaseAll(ImageUploadTargetType.POST, POST_ID);
         verify(postRepository).delete(post);
+    }
+
+    @Test
+    void should_release_post_images_when_author_deletes_post() {
+        // given
+        Post post = buildPost(POST_ID, AUTHOR_ID, PostCategory.FREE, "제목", 0L);
+        given(postRepository.findById(POST_ID)).willReturn(Optional.of(post));
+
+        // when
+        postService.delete(AUTHOR_ID, POST_ID);
+
+        // then
+        verify(imageUploadAttachmentService).releaseAll(ImageUploadTargetType.POST, POST_ID);
     }
 
     @Test
@@ -1826,6 +1925,7 @@ class PostServiceTest {
         verify(commentRepository).deleteByPostId(POST_ID);
         verify(postRecommendRepository).deleteByPostId(POST_ID);
         verify(postEntityTagRepository).deleteByPostId(POST_ID);
+        verify(imageUploadAttachmentService).releaseAll(ImageUploadTargetType.POST, POST_ID);
         verify(postRepository).delete(post);
     }
 

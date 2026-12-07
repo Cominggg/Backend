@@ -134,6 +134,7 @@ public class AdminController {
     }
 
     @Operation(summary = "공지사항 작성")
+    @ApiResponse(responseCode = "400", description = "CONTENT_INVALID_FORMAT · CONTENT_TOO_LONG · CONTENT_IMAGE_INVALID")
     @PostMapping("/notices")
     public ResponseEntity<AdminNoticeCreateResponse> createNotice(
             @AuthenticationPrincipal Long adminId,
@@ -142,12 +143,14 @@ public class AdminController {
     }
 
     @Operation(summary = "공지사항 수정")
+    @ApiResponse(responseCode = "400", description = "CONTENT_INVALID_FORMAT · CONTENT_TOO_LONG · CONTENT_IMAGE_INVALID")
     @ApiResponse(responseCode = "404", description = "NOTICE_NOT_FOUND")
     @PatchMapping("/notices/{id}")
     public ResponseEntity<Void> updateNotice(
+            @AuthenticationPrincipal Long adminId,
             @PathVariable Long id,
             @RequestBody @Valid AdminNoticeUpdateRequest request) {
-        adminService.updateNotice(id, request);
+        adminService.updateNotice(adminId, id, request);
         return ResponseEntity.ok().build();
     }
 

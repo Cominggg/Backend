@@ -91,10 +91,15 @@ import com.Coming.Backend.report.entity.ReportTargetType;
 import com.Coming.Backend.report.exception.ReportNotFoundException;
 import com.Coming.Backend.report.exception.ReportTargetNotFoundException;
 import com.Coming.Backend.report.repository.ReportRepository;
+import com.Coming.Backend.common.exception.ContentImageInvalidException;
 import com.Coming.Backend.common.exception.ContentInvalidFormatException;
 import com.Coming.Backend.common.exception.ContentTooLongException;
 import com.Coming.Backend.common.exception.ErrorCode;
 import com.Coming.Backend.common.exception.InvalidInputException;
+import com.Coming.Backend.upload.entity.ImageUploadTargetType;
+import com.Coming.Backend.upload.entity.UploadPurpose;
+import com.Coming.Backend.upload.service.ImageUploadAttachmentService;
+import com.Coming.Backend.upload.service.ImageUploadAttachmentService.AttachmentPlan;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -118,6 +123,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.inOrder;
@@ -190,6 +196,16 @@ class AdminServiceTest {
     @Mock
     private WithdrawalService withdrawalService;
 
+    @Mock
+    private ImageUploadAttachmentService imageUploadAttachmentService;
+
+    private static final String NOTICE_IMAGE_URL = "https://img.comingg.com/notices/2026/12/a.webp";
+
+    private Map<String, Object> noticeContentWithImage() {
+        return Map.of("type", "doc", "content", List.of(
+                Map.of("type", "image", "attrs", Map.of("src", NOTICE_IMAGE_URL, "width", 800, "height", 600))));
+    }
+
     private static final Long USER_ID = 10L;
     private static final Long INQUIRY_ID = 1L;
     private static final Long TARGET_ID = 100L;
@@ -259,11 +275,11 @@ class AdminServiceTest {
     }
 
     /**
-     * 허용 목록에 없는 노드(image)를 포함한 Tiptap 문서. 형식 위반 검증용.
+     * 허용 목록에 없는 노드(codeBlock)를 포함한 Tiptap 문서. 형식 위반 검증용.
      */
     private Map<String, Object> contentWithDisallowedNode() {
         return Map.of("type", "doc", "content", List.of(
-                Map.of("type", "image", "attrs", Map.of("src", "https://example.com/a.png"))
+                Map.of("type", "codeBlock", "content", List.of(Map.of("type", "text", "text", "x")))
         ));
     }
 
@@ -2188,6 +2204,40 @@ class AdminServiceTest {
     }
 
     @Test
+    void should_attach_notice_images_to_saved_notice_when_content_has_image() {
+        // given
+        AdminNoticeCreateRequest request = new AdminNoticeCreateRequest("사진 공지", noticeContentWithImage(), null);
+        AttachmentPlan plan = new AttachmentPlan(ImageUploadTargetType.NOTICE, List.of(1L), List.of(),
+                ContentImageInvalidException::new);
+        given(imageUploadAttachmentService.plan(eq(ImageUploadTargetType.NOTICE), isNull(),
+                eq(List.of(NOTICE_IMAGE_URL)), eq(UploadPurpose.NOTICE), eq(ADMIN_ID), any())).willReturn(plan);
+        given(noticeRepository.save(any(Notice.class))).willAnswer(invocation -> {
+            Notice saved = invocation.getArgument(0);
+            ReflectionTestUtils.setField(saved, "id", NOTICE_ID);
+            return saved;
+        });
+
+        // when
+        adminService.createNotice(ADMIN_ID, request);
+
+        // then
+        verify(imageUploadAttachmentService).apply(plan, NOTICE_ID);
+    }
+
+    @Test
+    void should_throw_content_image_invalid_and_not_save_when_notice_image_unusable() {
+        // given
+        AdminNoticeCreateRequest request = new AdminNoticeCreateRequest("사진 공지", noticeContentWithImage(), null);
+        given(imageUploadAttachmentService.plan(any(), any(), any(), any(), any(), any()))
+                .willThrow(new ContentImageInvalidException());
+
+        // when & then
+        assertThatThrownBy(() -> adminService.createNotice(ADMIN_ID, request))
+                .isInstanceOf(ContentImageInvalidException.class);
+        verify(noticeRepository, never()).save(any());
+    }
+
+    @Test
     void should_create_inactive_notice_when_active_is_false() {
         // given
         AdminNoticeCreateRequest request = new AdminNoticeCreateRequest("임시 저장 공지", noticeContent("아직 게시하지 않습니다."), false);
@@ -2259,11 +2309,29 @@ class AdminServiceTest {
         given(noticeRepository.findById(NOTICE_ID)).willReturn(Optional.of(notice));
 
         // when
-        adminService.updateNotice(NOTICE_ID, request);
+        adminService.updateNotice(ADMIN_ID, NOTICE_ID, request);
 
         // then
         assertThat(notice.getTitle()).isEqualTo("점검 안내 (수정)");
         assertThat(notice.getContent()).isEqualTo(noticeContentJson("9월 21일로 연기되었습니다."));
+    }
+
+    @Test
+    void should_sync_notice_images_by_saving_admin_when_content_given_on_update() {
+        // given
+        Notice notice = buildNotice(NOTICE_ID, "점검 안내", noticeContentJson("본문"), true);
+        given(noticeRepository.findById(NOTICE_ID)).willReturn(Optional.of(notice));
+        AttachmentPlan plan = new AttachmentPlan(ImageUploadTargetType.NOTICE, List.of(), List.of(3L),
+                ContentImageInvalidException::new);
+        given(imageUploadAttachmentService.plan(eq(ImageUploadTargetType.NOTICE), eq(NOTICE_ID),
+                eq(List.of(NOTICE_IMAGE_URL)), eq(UploadPurpose.NOTICE), eq(ADMIN_ID), any())).willReturn(plan);
+        AdminNoticeUpdateRequest request = new AdminNoticeUpdateRequest(null, noticeContentWithImage(), null);
+
+        // when
+        adminService.updateNotice(ADMIN_ID, NOTICE_ID, request);
+
+        // then
+        verify(imageUploadAttachmentService).apply(plan, NOTICE_ID);
     }
 
     @Test
@@ -2274,7 +2342,7 @@ class AdminServiceTest {
         given(noticeRepository.findById(NOTICE_ID)).willReturn(Optional.of(notice));
 
         // when
-        adminService.updateNotice(NOTICE_ID, request);
+        adminService.updateNotice(ADMIN_ID, NOTICE_ID, request);
 
         // then
         assertThat(notice.getContent()).isEqualTo(noticeContentJson("9월 20일 점검이 진행됩니다."));
@@ -2288,7 +2356,7 @@ class AdminServiceTest {
         given(noticeRepository.findById(NOTICE_ID)).willReturn(Optional.of(notice));
 
         // when & then
-        assertThatThrownBy(() -> adminService.updateNotice(NOTICE_ID, request))
+        assertThatThrownBy(() -> adminService.updateNotice(ADMIN_ID, NOTICE_ID, request))
                 .isInstanceOf(ContentInvalidFormatException.class)
                 .hasMessage(ErrorCode.CONTENT_INVALID_FORMAT.getMessage());
         assertThat(notice.getContent()).isEqualTo(noticeContentJson("9월 20일 점검이 진행됩니다."));
@@ -2302,7 +2370,7 @@ class AdminServiceTest {
         given(noticeRepository.findById(NOTICE_ID)).willReturn(Optional.of(notice));
 
         // when
-        adminService.updateNotice(NOTICE_ID, request);
+        adminService.updateNotice(ADMIN_ID, NOTICE_ID, request);
 
         // then
         assertThat(notice.isActive()).isTrue();
@@ -2316,7 +2384,7 @@ class AdminServiceTest {
         given(noticeRepository.findById(NOTICE_ID)).willReturn(Optional.of(notice));
 
         // when
-        adminService.updateNotice(NOTICE_ID, request);
+        adminService.updateNotice(ADMIN_ID, NOTICE_ID, request);
 
         // then
         assertThat(notice.isActive()).isFalse();
@@ -2330,7 +2398,7 @@ class AdminServiceTest {
         given(noticeRepository.findById(NOTICE_ID)).willReturn(Optional.of(notice));
 
         // when
-        adminService.updateNotice(NOTICE_ID, request);
+        adminService.updateNotice(ADMIN_ID, NOTICE_ID, request);
 
         // then
         assertThat(notice.isActive()).isTrue();
@@ -2343,7 +2411,7 @@ class AdminServiceTest {
         given(noticeRepository.findById(999L)).willReturn(Optional.empty());
 
         // when & then
-        assertThatThrownBy(() -> adminService.updateNotice(999L, request))
+        assertThatThrownBy(() -> adminService.updateNotice(ADMIN_ID, 999L, request))
                 .isInstanceOf(NoticeNotFoundException.class);
     }
 
@@ -2361,6 +2429,7 @@ class AdminServiceTest {
         adminService.deleteNotice(NOTICE_ID);
 
         // then
+        verify(imageUploadAttachmentService).releaseAll(ImageUploadTargetType.NOTICE, NOTICE_ID);
         verify(noticeRepository).delete(notice);
     }
 

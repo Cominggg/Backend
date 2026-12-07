@@ -45,11 +45,13 @@ import com.Coming.Backend.auth.service.SuspensionService;
 import com.Coming.Backend.auth.service.WithdrawalService;
 import com.Coming.Backend.common.util.LikeEscapeUtils;
 import com.Coming.Backend.common.util.TiptapContentCodec;
+import com.Coming.Backend.common.util.TiptapContentCodec.SanitizedContent;
 import com.Coming.Backend.concert.dto.ArtistSummary;
 import com.Coming.Backend.artist.exception.ArtistNotFoundException;
 import com.Coming.Backend.artist.repository.ArtistAliasRepository;
 import com.Coming.Backend.artist.repository.ArtistRepository;
 import com.Coming.Backend.artist.repository.ArtistUrlRepository;
+import com.Coming.Backend.common.exception.ContentImageInvalidException;
 import com.Coming.Backend.common.exception.InvalidInputException;
 import com.Coming.Backend.auth.entity.User;
 import com.Coming.Backend.auth.repository.UserRepository;
@@ -80,6 +82,10 @@ import com.Coming.Backend.inquiry.repository.InquiryRepository;
 import com.Coming.Backend.notice.entity.Notice;
 import com.Coming.Backend.notice.exception.NoticeNotFoundException;
 import com.Coming.Backend.notice.repository.NoticeRepository;
+import com.Coming.Backend.upload.entity.ImageUploadTargetType;
+import com.Coming.Backend.upload.entity.UploadPurpose;
+import com.Coming.Backend.upload.service.ImageUploadAttachmentService;
+import com.Coming.Backend.upload.service.ImageUploadAttachmentService.AttachmentPlan;
 import com.Coming.Backend.post.entity.Comment;
 import com.Coming.Backend.post.entity.Post;
 import com.Coming.Backend.post.repository.CommentRepository;
@@ -133,6 +139,7 @@ public class AdminService {
     private final ConcertImageRepository concertImageRepository;
     private final DataPipelineClient dataPipelineClient;
     private final ArtistCollectLockRepository artistCollectLockRepository;
+    private final ImageUploadAttachmentService imageUploadAttachmentService;
 
     /**
      * 어드민 아티스트 단건을 조회한다. 존재하지 않는 아티스트 ID이면 ArtistNotFoundException을 던진다.
@@ -294,29 +301,39 @@ public class AdminService {
     /**
      * 공지사항을 작성한다. active를 지정하지 않으면 기본 활성 상태로 등록한다.
      * 본문은 게시글과 같은 공통 스키마·길이 제한으로 검증하고 허용 밖 attrs는 지워 저장한다.
+     * 본문 사진은 저장하는 관리자 본인이 올린 NOTICE 업로드여야 하고(아니면 ContentImageInvalidException), 이 공지에 연결된다.
      */
     @Transactional
     public AdminNoticeCreateResponse createNotice(Long adminId, AdminNoticeCreateRequest request) {
+        SanitizedContent content = TiptapContentCodec.sanitize(request.content());
+        AttachmentPlan imagePlan = planNoticeImages(null, adminId, content);
         Notice notice = Notice.builder()
                 .userId(adminId)
                 .title(request.title())
-                .content(TiptapContentCodec.sanitize(request.content()).json())
+                .content(content.json())
                 .active(request.active() == null || request.active())
                 .build();
         noticeRepository.save(notice);
+        imageUploadAttachmentService.apply(imagePlan, notice.getId());
         return new AdminNoticeCreateResponse(notice.getId());
     }
 
     /**
      * 공지사항을 수정한다. title·content·active 중 null인 항목은 변경하지 않는다.
-     * content가 주어지면 작성과 같은 방식으로 검증한다.
+     * content가 주어지면 작성과 같은 방식으로 검증한다. 이미 이 공지에 연결된 사진은 올린 관리자와 관계없이 통과하고,
+     * 새로 넣은 사진은 이 공지에 연결하며, 본문에서 빠진 사진은 커밋 직후 삭제한다.
      * 존재하지 않는 ID이면 NoticeNotFoundException을 던진다.
      */
     @Transactional
-    public void updateNotice(Long id, AdminNoticeUpdateRequest request) {
+    public void updateNotice(Long adminId, Long id, AdminNoticeUpdateRequest request) {
         Notice notice = noticeRepository.findById(id).orElseThrow(NoticeNotFoundException::new);
-        String content = request.content() != null ? TiptapContentCodec.sanitize(request.content()).json() : null;
-        notice.update(request.title(), content);
+        String contentJson = null;
+        if (request.content() != null) {
+            SanitizedContent content = TiptapContentCodec.sanitize(request.content());
+            contentJson = content.json();
+            imageUploadAttachmentService.apply(planNoticeImages(id, adminId, content), id);
+        }
+        notice.update(request.title(), contentJson);
         if (request.active() != null) {
             if (request.active()) {
                 notice.activate();
@@ -327,12 +344,18 @@ public class AdminService {
     }
 
     /**
-     * 공지사항을 삭제한다. 존재하지 않는 ID이면 NoticeNotFoundException을 던진다.
+     * 공지사항을 삭제한다. 본문 사진은 커밋 직후 삭제한다. 존재하지 않는 ID이면 NoticeNotFoundException을 던진다.
      */
     @Transactional
     public void deleteNotice(Long id) {
         Notice notice = noticeRepository.findById(id).orElseThrow(NoticeNotFoundException::new);
+        imageUploadAttachmentService.releaseAll(ImageUploadTargetType.NOTICE, id);
         noticeRepository.delete(notice);
+    }
+
+    private AttachmentPlan planNoticeImages(Long noticeId, Long adminId, SanitizedContent content) {
+        return imageUploadAttachmentService.plan(ImageUploadTargetType.NOTICE, noticeId, content.imageSources(),
+                UploadPurpose.NOTICE, adminId, ContentImageInvalidException::new);
     }
 
     /**
