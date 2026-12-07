@@ -111,7 +111,12 @@ public class ImageUploadService {
         }
         ImageContentType contentType = ImageContentType.fromMimeType(upload.getContentType())
                 .orElseThrow(UploadContentTypeNotAllowedException::new);
-        byte[] verified = readVerifiedContent(upload, contentType);
+        Optional<byte[]> staged = imageStorage.readUpTo(upload.getStagingKey(), upload.getPurpose().getMaxSizeBytes());
+        if (staged.isEmpty()) {
+            // 동시에 들어온 완료 요청이 먼저 끝나 스테이징 객체를 지웠을 수 있다.
+            return findCompletedResponse(userId, upload).orElseThrow(UploadObjectMissingException::new);
+        }
+        byte[] verified = verifyContent(upload, staged.get(), contentType);
         imageStorage.write(upload.getObjectKey(), verified, contentType.getMimeType());
 
         if (imageUploadRepository.markCompleted(uploadId, verified.length, LocalDateTime.now()) == 0) {
@@ -123,17 +128,14 @@ public class ImageUploadService {
     }
 
     /**
-     * 스테이징 객체를 상한까지 읽어 크기·형식을 확인하고 메타데이터를 잘라낸 바이트를 돌려준다.
+     * 스테이징 객체의 크기·형식을 확인하고 메타데이터를 잘라낸 바이트를 돌려준다. 위반이면 스테이징 객체를 지운다.
      */
-    private byte[] readVerifiedContent(ImageUpload upload, ImageContentType contentType) {
-        String stagingKey = upload.getStagingKey();
-        long maxSize = upload.getPurpose().getMaxSizeBytes();
-        byte[] content = imageStorage.readUpTo(stagingKey, maxSize).orElseThrow(UploadObjectMissingException::new);
-        if (content.length > maxSize) {
-            imageStorage.delete(stagingKey);
+    private byte[] verifyContent(ImageUpload upload, byte[] content, ImageContentType contentType) {
+        if (upload.getPurpose().exceedsMaxSize(content.length)) {
+            imageStorage.delete(upload.getStagingKey());
             throw new UploadSizeExceededException();
         }
-        return stripMetadata(stagingKey, content, contentType);
+        return stripMetadata(upload.getStagingKey(), content, contentType);
     }
 
     /**
@@ -141,14 +143,18 @@ public class ImageUploadService {
      * 그사이 정리 대상이 됐으면 방금 쓴 최종 객체가 기록 없이 남지 않도록 지운 뒤 404를 낸다.
      */
     private UploadCompleteResponse resolveConcurrentCompletion(Long userId, ImageUpload upload) {
-        Optional<ImageUpload> current = imageUploadRepository.findById(upload.getId())
-                .filter(found -> found.isOwnedBy(userId))
-                .filter(ImageUpload::isVerified);
-        if (current.isEmpty()) {
+        return findCompletedResponse(userId, upload).orElseGet(() -> {
             imageStorage.delete(upload.getObjectKey());
             throw new UploadNotFoundException();
-        }
-        return UploadCompleteResponse.of(current.get(), imageStorage.publicUrl(upload.getObjectKey()));
+        });
+    }
+
+    /** 기록을 다시 읽어 이미 확인을 마친(COMPLETED·ATTACHED) 업로드면 같은 응답을 만든다. */
+    private Optional<UploadCompleteResponse> findCompletedResponse(Long userId, ImageUpload upload) {
+        return imageUploadRepository.findById(upload.getId())
+                .filter(found -> found.isOwnedBy(userId))
+                .filter(ImageUpload::isVerified)
+                .map(found -> UploadCompleteResponse.of(found, imageStorage.publicUrl(found.getObjectKey())));
     }
 
     /** 완료는 이미 커밋됐으므로 스테이징 삭제가 실패해도 응답은 성공으로 두고, 남은 객체는 정리 배치가 지운다. */

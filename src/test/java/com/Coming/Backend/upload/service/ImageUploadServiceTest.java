@@ -346,6 +346,23 @@ class ImageUploadServiceTest {
     }
 
     @Test
+    void should_return_completed_response_when_concurrent_request_already_removed_staging_object() {
+        // given
+        given(imageUploadRepository.findById(UPLOAD_ID))
+                .willReturn(Optional.of(upload(ImageUploadStatus.PENDING, null)))
+                .willReturn(Optional.of(upload(ImageUploadStatus.COMPLETED, 482113L)));
+        given(imageStorage.readUpTo(STAGING_KEY, TWO_MB)).willReturn(Optional.empty());
+        given(imageStorage.publicUrl(OBJECT_KEY)).willReturn(PUBLIC_URL);
+
+        // when
+        UploadCompleteResponse response = imageUploadService.complete(USER_ID, UPLOAD_ID);
+
+        // then
+        assertThat(response).isEqualTo(new UploadCompleteResponse(UPLOAD_ID, PUBLIC_URL, "image/webp", 482113L));
+        verify(imageStorage, never()).write(anyString(), any(), anyString());
+    }
+
+    @Test
     void should_delete_staging_and_throw_size_exceeded_when_staging_object_exceeds_limit() {
         // given
         givenPendingStagingContent(new byte[(int) TWO_MB + 1]);
