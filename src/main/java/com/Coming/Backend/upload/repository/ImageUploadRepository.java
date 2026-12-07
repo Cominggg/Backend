@@ -2,6 +2,7 @@ package com.Coming.Backend.upload.repository;
 
 import com.Coming.Backend.upload.entity.ImageUpload;
 import com.Coming.Backend.upload.entity.ImageUploadStatus;
+import com.Coming.Backend.upload.entity.ImageUploadTargetType;
 import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
@@ -24,7 +25,8 @@ public interface ImageUploadRepository extends JpaRepository<ImageUpload, Long> 
 
     Optional<ImageUpload> findByObjectKey(String objectKey);
 
-    List<ImageUpload> findByObjectKeyInAndStatus(Collection<String> objectKeys, ImageUploadStatus status);
+    List<ImageUpload> findByTargetTypeAndTargetIdAndStatus(
+            ImageUploadTargetType targetType, Long targetId, ImageUploadStatus status);
 
     List<ImageUpload> findByIdInAndStatus(Collection<Long> ids, ImageUploadStatus status);
 
@@ -43,16 +45,17 @@ public interface ImageUploadRepository extends JpaRepository<ImageUpload, Long> 
     int markCompleted(@Param("id") Long id, @Param("sizeBytes") long sizeBytes, @Param("now") LocalDateTime now);
 
     /**
-     * COMPLETED 업로드를 ATTACHED로 바꾼다.
+     * COMPLETED 업로드를 대상에 연결(ATTACHED)한다. 같은 업로드를 동시에 두 곳에 연결하면 하나만 1을 받는다.
      *
      * @return 바뀐 행 수. COMPLETED가 아니면(이미 연결됐거나 정리 대상이 됐으면) 0
      */
     @Transactional
     @Modifying
     @Query("UPDATE ImageUpload u SET u.status = com.Coming.Backend.upload.entity.ImageUploadStatus.ATTACHED, "
-            + "u.attachedAt = :now "
+            + "u.attachedAt = :now, u.targetType = :targetType, u.targetId = :targetId "
             + "WHERE u.id = :id AND u.status = com.Coming.Backend.upload.entity.ImageUploadStatus.COMPLETED")
-    int markAttached(@Param("id") Long id, @Param("now") LocalDateTime now);
+    int markAttached(@Param("id") Long id, @Param("targetType") ImageUploadTargetType targetType,
+            @Param("targetId") Long targetId, @Param("now") LocalDateTime now);
 
     /**
      * ATTACHED 업로드를 DELETING으로 바꾼다.
