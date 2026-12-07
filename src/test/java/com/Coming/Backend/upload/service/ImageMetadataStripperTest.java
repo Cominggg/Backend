@@ -22,7 +22,7 @@ class ImageMetadataStripperTest {
     @Test
     void should_detect_jpeg_when_soi_marker_given() {
         // given
-        byte[] data = jpeg(false);
+        byte[] data = jpeg();
 
         // when & then
         assertThat(stripper.detect(data)).contains(ImageContentType.JPEG);
@@ -71,19 +71,47 @@ class ImageMetadataStripperTest {
     @Test
     void should_remove_app1_segments_when_jpeg_has_exif_and_xmp() {
         // given
-        byte[] data = jpeg(true);
+        byte[] data = jpeg(segment(0xE1, exif(null)), segment(0xE1, ascii("http://ns.adobe.com/xap/1.0/\0<x/>")));
 
         // when
         byte[] stripped = stripper.strip(data, ImageContentType.JPEG);
 
         // then
-        assertThat(stripped).isEqualTo(jpeg(false));
+        assertThat(stripped).isEqualTo(jpeg());
+    }
+
+    @Test
+    void should_remove_iptc_comment_and_mpf_segments_when_jpeg_has_them() {
+        // given
+        byte[] data = jpeg(segment(0xED, ascii("Photoshop 3.0\0city=Seoul")),
+                segment(0xFE, ascii("taken at home")),
+                segment(0xE2, ascii("MPF\0MM\0*")));
+
+        // when
+        byte[] stripped = stripper.strip(data, ImageContentType.JPEG);
+
+        // then
+        assertThat(stripped).isEqualTo(jpeg());
+    }
+
+    @Test
+    void should_keep_icc_profile_and_adobe_segments_when_jpeg_has_them() {
+        // given
+        byte[] icc = segment(0xE2, ascii("ICC_PROFILE\0\1\1data"));
+        byte[] adobe = segment(0xEE, ascii("Adobe\0\1"));
+        byte[] data = jpeg(icc, adobe);
+
+        // when
+        byte[] stripped = stripper.strip(data, ImageContentType.JPEG);
+
+        // then
+        assertThat(stripped).isEqualTo(data);
     }
 
     @Test
     void should_keep_bytes_when_jpeg_has_no_metadata() {
         // given
-        byte[] data = jpeg(false);
+        byte[] data = jpeg();
 
         // when
         byte[] stripped = stripper.strip(data, ImageContentType.JPEG);
@@ -93,16 +121,89 @@ class ImageMetadataStripperTest {
     }
 
     @Test
-    void should_keep_entropy_data_after_sos_when_it_contains_app1_like_bytes() {
+    void should_keep_stuffed_bytes_and_restart_markers_in_entropy_data() {
         // given
-        byte[] scan = {0x12, (byte) 0xFF, 0x00, (byte) 0xFF, (byte) 0xE1, 0x00, 0x04, 0x34, (byte) 0xFF, (byte) 0xD9};
-        byte[] data = concat(new byte[]{(byte) 0xFF, (byte) 0xD8}, segment(0xDA, new byte[]{1, 2}), scan);
+        byte[] scan = {0x12, (byte) 0xFF, 0x00, 0x34, (byte) 0xFF, (byte) 0xD3, 0x56};
+        byte[] data = concat(SOI, segment(0xDA, new byte[]{1, 2}), scan, EOI);
 
         // when
         byte[] stripped = stripper.strip(data, ImageContentType.JPEG);
 
         // then
         assertThat(stripped).isEqualTo(data);
+    }
+
+    @Test
+    void should_remove_metadata_between_progressive_scans() {
+        // given
+        byte[] firstScan = concat(segment(0xDA, new byte[]{1, 2}), new byte[]{0x11, 0x22});
+        byte[] secondScan = concat(segment(0xDA, new byte[]{3, 4}), new byte[]{0x33});
+        byte[] data = concat(SOI, firstScan, segment(0xE1, exif(null)), segment(0xFE, ascii("c")), secondScan, EOI);
+
+        // when
+        byte[] stripped = stripper.strip(data, ImageContentType.JPEG);
+
+        // then
+        assertThat(stripped).isEqualTo(concat(SOI, firstScan, secondScan, EOI));
+    }
+
+    @Test
+    void should_drop_bytes_after_eoi_when_jpeg_has_appended_image() {
+        // given
+        byte[] appended = concat(SOI, segment(0xE1, exif(null)), EOI);
+        byte[] data = concat(jpeg(), appended);
+
+        // when
+        byte[] stripped = stripper.strip(data, ImageContentType.JPEG);
+
+        // then
+        assertThat(stripped).isEqualTo(jpeg());
+    }
+
+    @Test
+    void should_reinsert_minimal_orientation_app1_after_app0_when_orientation_not_1() {
+        // given
+        byte[] data = jpeg(segment(0xE1, exif(6)));
+
+        // when
+        byte[] stripped = stripper.strip(data, ImageContentType.JPEG);
+
+        // then
+        byte[] expected = concat(SOI, APP0, JpegMetadataStripper.orientationApp1(6), Arrays.copyOfRange(jpeg(), 2 + APP0.length, jpeg().length));
+        assertThat(stripped).isEqualTo(expected);
+    }
+
+    @Test
+    void should_read_orientation_when_exif_is_little_endian() {
+        // given
+        byte[] data = concat(SOI, segment(0xE1, littleEndianExif(8)), DQT, SCAN, EOI);
+
+        // when
+        byte[] stripped = stripper.strip(data, ImageContentType.JPEG);
+
+        // then
+        assertThat(stripped).isEqualTo(concat(SOI, JpegMetadataStripper.orientationApp1(8), DQT, SCAN, EOI));
+    }
+
+    @Test
+    void should_not_insert_orientation_when_orientation_is_1() {
+        // given
+        byte[] data = jpeg(segment(0xE1, exif(1)));
+
+        // when
+        byte[] stripped = stripper.strip(data, ImageContentType.JPEG);
+
+        // then
+        assertThat(stripped).isEqualTo(jpeg());
+    }
+
+    @Test
+    void should_build_orientation_app1_with_single_ifd0_entry() {
+        // when
+        byte[] app1 = JpegMetadataStripper.orientationApp1(6);
+
+        // then
+        assertThat(app1).isEqualTo(segment(0xE1, exif(6)));
     }
 
     @Test
@@ -116,9 +217,9 @@ class ImageMetadataStripperTest {
     }
 
     @Test
-    void should_throw_malformed_when_jpeg_has_no_sos() {
+    void should_throw_malformed_when_jpeg_has_no_eoi() {
         // given
-        byte[] data = concat(new byte[]{(byte) 0xFF, (byte) 0xD8}, segment(0xE0, ascii("JFIF\0")));
+        byte[] data = concat(SOI, APP0, DQT, SCAN);
 
         // when & then
         assertThatThrownBy(() -> stripper.strip(data, ImageContentType.JPEG))
@@ -206,18 +307,36 @@ class ImageMetadataStripperTest {
     // fixtures
     // -------------------------------------------------------------------------
 
-    private static byte[] jpeg(boolean withMetadata) {
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        out.writeBytes(new byte[]{(byte) 0xFF, (byte) 0xD8});
-        out.writeBytes(segment(0xE0, ascii("JFIF\0\1\1")));
-        if (withMetadata) {
-            out.writeBytes(segment(0xE1, ascii("Exif\0\0GPS-LATITUDE")));
-            out.writeBytes(segment(0xE1, ascii("http://ns.adobe.com/xap/1.0/\0<x:xmpmeta/>")));
-        }
-        out.writeBytes(segment(0xDB, new byte[]{0, 1, 2, 3}));
-        out.writeBytes(segment(0xDA, new byte[]{1, 1, 0}));
-        out.writeBytes(new byte[]{0x55, 0x66, (byte) 0xFF, 0x00, 0x77, (byte) 0xFF, (byte) 0xD9});
-        return out.toByteArray();
+    private static final byte[] SOI = {(byte) 0xFF, (byte) 0xD8};
+    private static final byte[] EOI = {(byte) 0xFF, (byte) 0xD9};
+    private static final byte[] APP0 = segment(0xE0, ascii("JFIF\0\1\1"));
+    private static final byte[] DQT = segment(0xDB, new byte[]{0, 1, 2, 3});
+    private static final byte[] SCAN = concat(segment(0xDA, new byte[]{1, 1, 0}),
+            new byte[]{0x55, 0x66, (byte) 0xFF, 0x00, 0x77});
+
+    /** SOI · APP0 · (추가 세그먼트) · DQT · SOS + 압축 데이터 · EOI */
+    private static byte[] jpeg(byte[]... extraSegments) {
+        return concat(SOI, APP0, concat(extraSegments), DQT, SCAN, EOI);
+    }
+
+    /** 빅엔디언 EXIF. orientation이 null이면 IFD0에 다른 태그(Make)만 둔다. */
+    private static byte[] exif(Integer orientation) {
+        int tag = orientation == null ? 0x010F : 0x0112;
+        int value = orientation == null ? 0 : orientation;
+        return concat(ascii("Exif\0\0"), new byte[]{
+                'M', 'M', 0x00, 0x2A, 0x00, 0x00, 0x00, 0x08,
+                0x00, 0x01,
+                (byte) (tag >> 8), (byte) tag, 0x00, 0x03, 0x00, 0x00, 0x00, 0x01, 0x00, (byte) value, 0x00, 0x00,
+                0x00, 0x00, 0x00, 0x00});
+    }
+
+    private static byte[] littleEndianExif(int orientation) {
+        return concat(ascii("Exif\0\0"), new byte[]{
+                'I', 'I', 0x2A, 0x00, 0x08, 0x00, 0x00, 0x00,
+                0x02, 0x00,
+                0x0F, 0x01, 0x02, 0x00, 0x01, 0x00, 0x00, 0x00, 0x41, 0x00, 0x00, 0x00,
+                0x12, 0x01, 0x03, 0x00, 0x01, 0x00, 0x00, 0x00, (byte) orientation, 0x00, 0x00, 0x00,
+                0x00, 0x00, 0x00, 0x00});
     }
 
     private static byte[] segment(int marker, byte[] payload) {

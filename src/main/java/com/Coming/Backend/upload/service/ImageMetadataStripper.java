@@ -12,7 +12,8 @@ import org.springframework.stereotype.Component;
  * 이미지 앞부분 시그니처로 형식을 판별하고, 다시 인코딩하지 않고 메타데이터 블록만 잘라낸다
  * (uploads.md complete 비고).
  * <ul>
- *   <li>JPEG: APP1 세그먼트(EXIF·XMP). 첫 SOS 이후의 압축 데이터는 그대로 둔다</li>
+ *   <li>JPEG: APP1(EXIF·XMP)·APP13(IPTC)·COM·APP2 MPF와 EOI 뒤 바이트. 방향값은 최소 APP1로 남긴다
+ *       ({@link JpegMetadataStripper})</li>
  *   <li>PNG: {@code eXIf}·{@code tEXt}·{@code zTXt}·{@code iTXt} 청크. IEND 뒤의 바이트는 버린다</li>
  *   <li>WebP: {@code EXIF}·{@code XMP } 청크와 VP8X의 해당 플래그. RIFF 범위 밖의 바이트는 버린다</li>
  * </ul>
@@ -24,8 +25,6 @@ public class ImageMetadataStripper {
     private static final Set<String> PNG_METADATA_CHUNKS = Set.of("eXIf", "tEXt", "zTXt", "iTXt");
     private static final Set<String> WEBP_METADATA_CHUNKS = Set.of("EXIF", "XMP ");
 
-    private static final int JPEG_APP1 = 0xE1;
-    private static final int JPEG_SOS = 0xDA;
     private static final int WEBP_VP8X_EXIF_FLAG = 0x08;
     private static final int WEBP_VP8X_XMP_FLAG = 0x04;
 
@@ -52,49 +51,10 @@ public class ImageMetadataStripper {
      */
     public byte[] strip(byte[] data, ImageContentType type) {
         return switch (type) {
-            case JPEG -> stripJpeg(data);
+            case JPEG -> JpegMetadataStripper.strip(data);
             case PNG -> stripPng(data);
             case WEBP -> stripWebp(data);
         };
-    }
-
-    private byte[] stripJpeg(byte[] data) {
-        ByteArrayOutputStream out = new ByteArrayOutputStream(data.length);
-        out.write(0xFF);
-        out.write(0xD8);
-        int i = 2;
-        while (true) {
-            require(i < data.length && unsigned(data[i]) == 0xFF);
-            while (i < data.length && unsigned(data[i]) == 0xFF) {
-                i++;
-            }
-            require(i < data.length);
-            int marker = unsigned(data[i++]);
-            if (isStandaloneJpegMarker(marker)) {
-                out.write(0xFF);
-                out.write(marker);
-                continue;
-            }
-            require(i + 2 <= data.length);
-            int segmentLength = (unsigned(data[i]) << 8) | unsigned(data[i + 1]);
-            require(segmentLength >= 2 && i + segmentLength <= data.length);
-            if (marker != JPEG_APP1) {
-                out.write(0xFF);
-                out.write(marker);
-                out.write(data, i, segmentLength);
-            }
-            i += segmentLength;
-            if (marker == JPEG_SOS) {
-                out.write(data, i, data.length - i);
-                return out.toByteArray();
-            }
-        }
-    }
-
-    /** 길이 필드가 없는 표지: TEM, RST0~7. SOI·EOI가 SOS 전에 나오면 깨진 파일로 본다. */
-    private boolean isStandaloneJpegMarker(int marker) {
-        require(marker != 0xD8 && marker != 0xD9 && marker != 0x00);
-        return marker == 0x01 || (marker >= 0xD0 && marker <= 0xD7);
     }
 
     private byte[] stripPng(byte[] data) {
