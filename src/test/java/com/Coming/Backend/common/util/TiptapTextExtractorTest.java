@@ -133,7 +133,9 @@ class TiptapTextExtractorTest {
                 Arguments.of("N11", doc(p(text("a")), Map.of("type", "paragraph"), p(text("b"))), "a b"),
                 Arguments.of("N12", doc(p(text("ab"), boldText("c"))), "abc"),
                 Arguments.of("N13", doc(p(text("  a  b  "))), "a  b"),
-                Arguments.of("N14", doc(p(text("😀"))), "😀")
+                Arguments.of("N14", doc(p(text("😀"))), "😀"),
+                Arguments.of("image between paragraphs", doc(p(text("a")), image(), p(text("b"))), "a b"),
+                Arguments.of("image only", doc(image()), "")
         );
     }
 
@@ -219,5 +221,10 @@ class TiptapTextExtractorTest {
     private static Map<String, Object> card() {
         return Map.of("type", "entityMentionCard",
                 "attrs", Map.of("entityType", "CONCERT", "entityId", 1, "title", "공연"));
+    }
+
+    private static Map<String, Object> image() {
+        return Map.of("type", "image",
+                "attrs", Map.of("src", "https://img.comingg.com/posts/a.webp", "width", 10, "height", 10));
     }
 }

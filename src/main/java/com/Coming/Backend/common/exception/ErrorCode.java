@@ -57,6 +57,7 @@ public enum ErrorCode {
     // Content (게시글·공지사항 본문)
     CONTENT_TOO_LONG(HttpStatus.BAD_REQUEST, "본문은 10000자를 초과할 수 없습니다."),
     CONTENT_INVALID_FORMAT(HttpStatus.BAD_REQUEST, "허용되지 않는 본문 형식입니다."),
+    CONTENT_IMAGE_INVALID(HttpStatus.BAD_REQUEST, "본문에 넣을 수 없는 사진입니다. 사진을 다시 올려주세요."),
 
     // Post
     POST_NOT_FOUND(HttpStatus.NOT_FOUND, "존재하지 않는 게시글입니다."),

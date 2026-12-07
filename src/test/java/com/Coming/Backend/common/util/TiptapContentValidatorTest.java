@@ -52,6 +52,10 @@ class TiptapContentValidatorTest {
         return "{\"type\":\"blockquote\",\"content\":[" + String.join(",", blocks) + "]}";
     }
 
+    private static String image(String attrsJson) {
+        return "{\"type\":\"image\",\"attrs\":{" + attrsJson + "}}";
+    }
+
     private static String text(String value) {
         return "{\"type\":\"text\",\"text\":\"" + value + "\"}";
     }
@@ -212,6 +216,23 @@ class TiptapContentValidatorTest {
         assertThat(result).isEqualTo(parse(json));
     }
 
+    @Test
+    void should_keep_only_src_width_height_when_image_has_extra_attrs() throws Exception {
+        // given
+        Map<String, Object> content = parse(doc(
+                image("\"src\":\"https://img.comingg.com/posts/a.webp\",\"width\":1024,\"height\":768,"
+                        + "\"alt\":\"x\",\"title\":\"t\""),
+                paragraph()));
+
+        // when
+        Map<String, Object> result = TiptapContentValidator.validate(content);
+
+        // then
+        assertThat(result).isEqualTo(parse(doc(
+                image("\"src\":\"https://img.comingg.com/posts/a.webp\",\"width\":1024,\"height\":768"),
+                paragraph())));
+    }
+
     // ===== 제거 =====
 
     @Test
@@ -299,7 +320,19 @@ class TiptapContentValidatorTest {
                 Arguments.of("horizontalRule", doc("{\"type\":\"horizontalRule\"}")),
                 Arguments.of("entityMentionChip", doc(paragraph(
                         "{\"type\":\"entityMentionChip\",\"attrs\":{\"entityType\":\"CONCERT\",\"entityId\":7,\"title\":\"t\"}}"))),
-                Arguments.of("image", doc("{\"type\":\"image\",\"attrs\":{\"src\":\"https://img/1.jpg\"}}")),
+                // image
+                Arguments.of("image without width·height", doc(image("\"src\":\"https://img/1.jpg\""))),
+                Arguments.of("image without src", doc(image("\"width\":10,\"height\":10"))),
+                Arguments.of("image src number", doc(image("\"src\":1,\"width\":10,\"height\":10"))),
+                Arguments.of("image width zero", doc(image("\"src\":\"s\",\"width\":0,\"height\":10"))),
+                Arguments.of("image height negative", doc(image("\"src\":\"s\",\"width\":10,\"height\":-1"))),
+                Arguments.of("image width string", doc(image("\"src\":\"s\",\"width\":\"10\",\"height\":10"))),
+                Arguments.of("image width decimal", doc(image("\"src\":\"s\",\"width\":10.5,\"height\":10"))),
+                Arguments.of("image in blockquote", doc(blockquote(image("\"src\":\"s\",\"width\":1,\"height\":1")))),
+                Arguments.of("image in listItem", doc(bulletList(listItem(image("\"src\":\"s\",\"width\":1,\"height\":1"))))),
+                Arguments.of("image in paragraph", doc(paragraph(image("\"src\":\"s\",\"width\":1,\"height\":1")))),
+                Arguments.of("image with content child", doc("{\"type\":\"image\",\"attrs\":{\"src\":\"s\",\"width\":1,"
+                        + "\"height\":1},\"content\":[" + text("a") + "]}")),
                 Arguments.of("node without type", doc("{\"content\":[]}")),
                 // 허용 밖 마크
                 Arguments.of("italic", doc(paragraph(markedText("a", mark("italic"))))),
