@@ -85,6 +85,13 @@ public class Concert {
         this.ticketOpenAt = ticketOpenAt;
     }
 
+    /**
+     * 포스터 URL을 바꾼다. null이면 포스터를 지운다.
+     */
+    public void changePoster(String posterUrl) {
+        this.posterUrl = posterUrl;
+    }
+
     public ConcertStatus forceChangeStatus(ConcertStatus newStatus) {
         ConcertStatus previous = this.status;
         this.status = newStatus;

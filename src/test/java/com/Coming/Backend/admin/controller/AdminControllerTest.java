@@ -17,6 +17,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.Coming.Backend.concert.exception.ConcertPosterInvalidException;
 import com.Coming.Backend.admin.dto.AdminArtistCollectRequest;
 import com.Coming.Backend.admin.dto.AdminArtistDetailResponse;
 import com.Coming.Backend.admin.dto.AdminArtistSearchResult;
@@ -289,7 +290,7 @@ class AdminControllerTest {
                     "venueName": "올림픽공원 체조경기장"
                 }
                 """;
-        given(adminService.createConcert(any(AdminConcertCreateRequest.class)))
+        given(adminService.createConcert(any(), any(AdminConcertCreateRequest.class)))
                 .willReturn(new AdminConcertCreateResponse(CONCERT_ID));
 
         // when & then
@@ -370,7 +371,7 @@ class AdminControllerTest {
                     "endDate": "2025-10-31"
                 }
                 """;
-        willDoNothing().given(adminService).updateConcert(eq(CONCERT_ID), any(AdminConcertUpdateRequest.class));
+        willDoNothing().given(adminService).updateConcert(any(), eq(CONCERT_ID), any(AdminConcertUpdateRequest.class));
 
         // when & then
         mockMvc.perform(put("/api/admin/concerts/{id}", CONCERT_ID)
@@ -388,7 +389,7 @@ class AdminControllerTest {
                 }
                 """;
         willThrow(new ConcertNotFoundException())
-                .given(adminService).updateConcert(eq(999L), any(AdminConcertUpdateRequest.class));
+                .given(adminService).updateConcert(any(), eq(999L), any(AdminConcertUpdateRequest.class));
 
         // when & then
         mockMvc.perform(put("/api/admin/concerts/{id}", 999L)
@@ -1348,5 +1349,19 @@ class AdminControllerTest {
         mockMvc.perform(delete("/api/admin/users/{id}/profile-image", USER_ID))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("USER_NOT_FOUND"));
+    }
+
+    @Test
+    void should_return_400_when_concert_poster_url_is_unusable_on_update() throws Exception {
+        // given
+        willThrow(new ConcertPosterInvalidException())
+                .given(adminService).updateConcert(any(), eq(CONCERT_ID), any(AdminConcertUpdateRequest.class));
+
+        // when & then
+        mockMvc.perform(put("/api/admin/concerts/{id}", CONCERT_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"posterUrl\":\"https://ticket.example.com/a.jpg\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("CONCERT_POSTER_INVALID"));
     }
 }

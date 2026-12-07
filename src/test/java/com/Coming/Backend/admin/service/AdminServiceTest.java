@@ -1,5 +1,6 @@
 package com.Coming.Backend.admin.service;
 
+import com.Coming.Backend.concert.exception.ConcertPosterInvalidException;
 import com.Coming.Backend.auth.exception.UserNotFoundException;
 import com.Coming.Backend.auth.service.ProfileImageService;
 import com.Coming.Backend.admin.client.DataPipelineClient;
@@ -58,7 +59,6 @@ import com.Coming.Backend.concert.entity.Concert;
 import com.Coming.Backend.concert.entity.ConcertArtist;
 import com.Coming.Backend.concert.entity.ConcertArtistCandidate;
 import com.Coming.Backend.concert.entity.ConcertBookingLink;
-import com.Coming.Backend.concert.entity.ConcertImage;
 import com.Coming.Backend.concert.entity.ConcertStatus;
 import com.Coming.Backend.concert.exception.ConcertAlreadyExistsException;
 import com.Coming.Backend.concert.exception.ConcertArtistAlreadyExistsException;
@@ -69,7 +69,6 @@ import com.Coming.Backend.concert.exception.ConcertNotPendingException;
 import com.Coming.Backend.concert.repository.ConcertArtistCandidateRepository;
 import com.Coming.Backend.concert.repository.ConcertArtistRepository;
 import com.Coming.Backend.concert.repository.ConcertBookingLinkRepository;
-import com.Coming.Backend.concert.repository.ConcertImageRepository;
 import com.Coming.Backend.concert.repository.ConcertRepository;
 import com.Coming.Backend.inquiry.entity.Inquiry;
 import com.Coming.Backend.inquiry.entity.InquiryStatus;
@@ -131,6 +130,7 @@ import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 @ExtendWith(MockitoExtension.class)
 class AdminServiceTest {
@@ -177,8 +177,6 @@ class AdminServiceTest {
     @Mock
     private ConcertBookingLinkRepository concertBookingLinkRepository;
 
-    @Mock
-    private ConcertImageRepository concertImageRepository;
 
     @Mock
     private DataPipelineClient dataPipelineClient;
@@ -853,24 +851,19 @@ class AdminServiceTest {
     // -------------------------------------------------------------------------
 
     @Test
-    void should_return_image_urls_ordered_by_position_when_valid_id_given() {
+    void should_return_empty_image_urls_when_valid_id_given() {
         // given
         Concert concert = buildConcert(CONCERT_ID, ConcertStatus.UPCOMING);
-        List<ConcertImage> images = List.of(
-                ConcertImage.builder().id(1L).concertId(CONCERT_ID).url("https://example.com/1.jpg").position(0).build(),
-                ConcertImage.builder().id(2L).concertId(CONCERT_ID).url("https://example.com/2.jpg").position(1).build()
-        );
         given(concertRepository.findById(CONCERT_ID)).willReturn(Optional.of(concert));
         given(concertArtistRepository.findByConcertId(CONCERT_ID)).willReturn(List.of());
         given(artistRepository.findAllById(List.of())).willReturn(List.of());
         given(concertBookingLinkRepository.findByConcertId(CONCERT_ID)).willReturn(List.of());
-        given(concertImageRepository.findByConcertIdOrderByPosition(CONCERT_ID)).willReturn(images);
 
         // when
         AdminConcertDetailResponse response = adminService.getAdminConcert(CONCERT_ID);
 
         // then
-        assertThat(response.imageUrls()).containsExactly("https://example.com/1.jpg", "https://example.com/2.jpg");
+        assertThat(response.imageUrls()).isEmpty();
     }
 
     @Test
@@ -914,13 +907,13 @@ class AdminServiceTest {
         AdminConcertCreateRequest request = new AdminConcertCreateRequest(
                 "아이유 콘서트", "아이유",
                 LocalDate.now().plusDays(10), LocalDate.now().plusDays(12),
-                "올림픽공원 체조경기장", "https://example.com/poster.jpg",
+                "올림픽공원 체조경기장", null,
                 null, "VIP 150,000원", null, null
         );
         givenSaveReturnsConcertWithId(CONCERT_ID);
 
         // when
-        AdminConcertCreateResponse response = adminService.createConcert(request);
+        AdminConcertCreateResponse response = adminService.createConcert(ADMIN_ID, request);
 
         // then
         verify(concertRepository).save(any(Concert.class));
@@ -942,7 +935,7 @@ class AdminServiceTest {
                 .willReturn(true);
 
         // when & then
-        assertThatThrownBy(() -> adminService.createConcert(request))
+        assertThatThrownBy(() -> adminService.createConcert(ADMIN_ID, request))
                 .isInstanceOf(ConcertAlreadyExistsException.class);
         verify(concertRepository, never()).save(any());
     }
@@ -959,7 +952,7 @@ class AdminServiceTest {
         givenSaveReturnsConcertWithId(CONCERT_ID);
 
         // when
-        adminService.createConcert(request);
+        adminService.createConcert(ADMIN_ID, request);
 
         // then
         ArgumentCaptor<Concert> captor = ArgumentCaptor.forClass(Concert.class);
@@ -985,7 +978,7 @@ class AdminServiceTest {
         givenSaveReturnsConcertWithId(CONCERT_ID);
 
         // when
-        adminService.createConcert(request);
+        adminService.createConcert(ADMIN_ID, request);
 
         // then
         verify(concertBookingLinkRepository).deleteByConcertId(CONCERT_ID);
@@ -1007,57 +1000,92 @@ class AdminServiceTest {
         givenSaveReturnsConcertWithId(CONCERT_ID);
 
         // when
-        adminService.createConcert(request);
+        adminService.createConcert(ADMIN_ID, request);
 
         // then
         verify(concertBookingLinkRepository, never()).deleteByConcertId(any());
         verify(concertBookingLinkRepository, never()).saveAll(any());
     }
 
-    @Test
-    void should_save_concert_images_when_image_urls_given() {
-        // given
-        List<String> imageUrls = List.of(
-                "https://example.com/1.jpg",
-                "https://example.com/2.jpg"
-        );
-        AdminConcertCreateRequest request = new AdminConcertCreateRequest(
+
+
+    // ----- 포스터 URL 규칙 · imageUrls deprecated (등록) -----
+
+    private static final String POSTER_UPLOAD_URL = "https://img.comingg.com/concerts/posters/2026/12/new.jpg";
+
+    private AdminConcertCreateRequest createRequestWithPoster(String posterUrl, List<String> imageUrls) {
+        return new AdminConcertCreateRequest(
                 "아이유 콘서트", null,
                 LocalDate.now().plusDays(10), LocalDate.now().plusDays(12),
-                "올림픽공원 체조경기장", null,
+                "올림픽공원 체조경기장", posterUrl,
                 imageUrls, null, null, null
         );
-        givenSaveReturnsConcertWithId(CONCERT_ID);
+    }
 
-        // when
-        adminService.createConcert(request);
-
-        // then
-        verify(concertImageRepository).deleteByConcertId(CONCERT_ID);
-        ArgumentCaptor<List<ConcertImage>> captor = ArgumentCaptor.forClass(List.class);
-        verify(concertImageRepository).saveAll(captor.capture());
-        assertThat(captor.getValue()).hasSize(2);
-        assertThat(captor.getValue().get(0).getPosition()).isEqualTo(0);
-        assertThat(captor.getValue().get(1).getPosition()).isEqualTo(1);
+    private AttachmentPlan posterPlan() {
+        return new AttachmentPlan(ImageUploadTargetType.CONCERT_POSTER, List.of(7L), List.of(),
+                ConcertPosterInvalidException::new);
     }
 
     @Test
-    void should_not_touch_concert_images_when_image_urls_is_null_on_create() {
+    void should_attach_poster_upload_to_saved_concert_when_poster_upload_url_given_on_create() {
         // given
-        AdminConcertCreateRequest request = new AdminConcertCreateRequest(
-                "아이유 콘서트", null,
-                LocalDate.now().plusDays(10), LocalDate.now().plusDays(12),
-                "올림픽공원 체조경기장", null,
-                null, null, null, null
-        );
+        AttachmentPlan plan = posterPlan();
+        given(imageUploadAttachmentService.plan(eq(ImageUploadTargetType.CONCERT_POSTER), isNull(),
+                eq(List.of(POSTER_UPLOAD_URL)), eq(UploadPurpose.CONCERT_POSTER), eq(ADMIN_ID), any())).willReturn(plan);
         givenSaveReturnsConcertWithId(CONCERT_ID);
 
         // when
-        adminService.createConcert(request);
+        adminService.createConcert(ADMIN_ID, createRequestWithPoster(POSTER_UPLOAD_URL, null));
 
         // then
-        verify(concertImageRepository, never()).deleteByConcertId(any());
-        verify(concertImageRepository, never()).saveAll(any());
+        ArgumentCaptor<Concert> captor = ArgumentCaptor.forClass(Concert.class);
+        verify(concertRepository).save(captor.capture());
+        assertThat(captor.getValue().getPosterUrl()).isEqualTo(POSTER_UPLOAD_URL);
+        verify(imageUploadAttachmentService).apply(plan, CONCERT_ID);
+    }
+
+    @Test
+    void should_save_without_poster_when_empty_poster_url_given_on_create() {
+        // given
+        givenSaveReturnsConcertWithId(CONCERT_ID);
+
+        // when
+        adminService.createConcert(ADMIN_ID, createRequestWithPoster("", null));
+
+        // then
+        ArgumentCaptor<Concert> captor = ArgumentCaptor.forClass(Concert.class);
+        verify(concertRepository).save(captor.capture());
+        assertThat(captor.getValue().getPosterUrl()).isNull();
+        verifyNoInteractions(imageUploadAttachmentService);
+    }
+
+    @Test
+    void should_throw_concert_poster_invalid_and_not_save_when_external_poster_url_given_on_create() {
+        // given
+        given(imageUploadAttachmentService.plan(any(), any(), any(), any(), any(), any()))
+                .willThrow(new ConcertPosterInvalidException());
+
+        // when & then
+        assertThatThrownBy(() -> adminService.createConcert(ADMIN_ID,
+                createRequestWithPoster("http://www.kopis.or.kr/upload/poster.jpg", null)))
+                .isInstanceOf(ConcertPosterInvalidException.class)
+                .hasMessage(ErrorCode.CONCERT_POSTER_INVALID.getMessage());
+        verify(concertRepository, never()).save(any());
+    }
+
+    @Test
+    void should_ignore_image_urls_when_image_urls_given_on_create() {
+        // given
+        givenSaveReturnsConcertWithId(CONCERT_ID);
+
+        // when
+        AdminConcertCreateResponse response = adminService.createConcert(ADMIN_ID,
+                createRequestWithPoster(null, List.of("https://example.com/1.jpg")));
+
+        // then
+        assertThat(response.concertId()).isEqualTo(CONCERT_ID);
+        verifyNoInteractions(imageUploadAttachmentService);
     }
 
     // -------------------------------------------------------------------------
@@ -1096,7 +1124,7 @@ class AdminServiceTest {
         given(concertRepository.findById(CONCERT_ID)).willReturn(Optional.of(concert));
 
         // when
-        adminService.updateConcert(CONCERT_ID, request);
+        adminService.updateConcert(ADMIN_ID, CONCERT_ID, request);
 
         // then
         assertThat(concert.getTitle()).isEqualTo("아이유 앙코르 콘서트");
@@ -1118,7 +1146,7 @@ class AdminServiceTest {
         given(concertRepository.findById(CONCERT_ID)).willReturn(Optional.of(concert));
 
         // when
-        adminService.updateConcert(CONCERT_ID, request);
+        adminService.updateConcert(ADMIN_ID, CONCERT_ID, request);
 
         // then
         verify(concertBookingLinkRepository).deleteByConcertId(CONCERT_ID);
@@ -1139,74 +1167,102 @@ class AdminServiceTest {
         given(concertRepository.findById(CONCERT_ID)).willReturn(Optional.of(concert));
 
         // when
-        adminService.updateConcert(CONCERT_ID, request);
+        adminService.updateConcert(ADMIN_ID, CONCERT_ID, request);
 
         // then
         verify(concertBookingLinkRepository, never()).deleteByConcertId(any());
         verify(concertBookingLinkRepository, never()).saveAll(any());
     }
 
-    @Test
-    void should_replace_concert_images_when_image_urls_given() {
-        // given
-        Concert concert = buildConcert(CONCERT_ID, ConcertStatus.UPCOMING);
-        List<String> imageUrls = List.of(
-                "https://example.com/1.jpg",
-                "https://example.com/2.jpg"
-        );
-        AdminConcertUpdateRequest request = new AdminConcertUpdateRequest(
-                null, null, null, null, null, null, imageUrls, null, null, null
-        );
-        given(concertRepository.findById(CONCERT_ID)).willReturn(Optional.of(concert));
 
-        // when
-        adminService.updateConcert(CONCERT_ID, request);
 
-        // then
-        verify(concertImageRepository).deleteByConcertId(CONCERT_ID);
-        ArgumentCaptor<List<ConcertImage>> captor = ArgumentCaptor.forClass(List.class);
-        verify(concertImageRepository).saveAll(captor.capture());
-        assertThat(captor.getValue()).hasSize(2);
-        assertThat(captor.getValue().get(0).getUrl()).isEqualTo("https://example.com/1.jpg");
-        assertThat(captor.getValue().get(0).getPosition()).isEqualTo(0);
-        assertThat(captor.getValue().get(1).getUrl()).isEqualTo("https://example.com/2.jpg");
-        assertThat(captor.getValue().get(1).getPosition()).isEqualTo(1);
+
+    // ----- 포스터 URL 규칙 · imageUrls deprecated (수정) -----
+
+    private AdminConcertUpdateRequest updateRequestWithPoster(String posterUrl, List<String> imageUrls) {
+        return new AdminConcertUpdateRequest(null, null, null, null, null, posterUrl, imageUrls, null, null, null);
     }
 
     @Test
-    void should_not_touch_concert_images_when_image_urls_is_null() {
+    void should_keep_poster_when_poster_url_is_null_on_update() {
         // given
         Concert concert = buildConcert(CONCERT_ID, ConcertStatus.UPCOMING);
-        AdminConcertUpdateRequest request = new AdminConcertUpdateRequest(
-                "새 제목", null, null, null, null, null, null, null, null, null
-        );
         given(concertRepository.findById(CONCERT_ID)).willReturn(Optional.of(concert));
 
         // when
-        adminService.updateConcert(CONCERT_ID, request);
+        adminService.updateConcert(ADMIN_ID, CONCERT_ID, updateRequestWithPoster(null, List.of("https://example.com/1.jpg")));
 
         // then
-        verify(concertImageRepository, never()).deleteByConcertId(any());
-        verify(concertImageRepository, never()).saveAll(any());
+        assertThat(concert.getPosterUrl()).isEqualTo("https://example.com/poster.jpg");
+        verifyNoInteractions(imageUploadAttachmentService);
     }
 
     @Test
-    void should_delete_all_concert_images_when_image_urls_is_empty_list() {
+    void should_keep_external_poster_when_same_url_as_stored_given_on_update() {
         // given
         Concert concert = buildConcert(CONCERT_ID, ConcertStatus.UPCOMING);
-        AdminConcertUpdateRequest request = new AdminConcertUpdateRequest(
-                null, null, null, null, null, null, List.of(), null, null, null
-        );
         given(concertRepository.findById(CONCERT_ID)).willReturn(Optional.of(concert));
 
         // when
-        adminService.updateConcert(CONCERT_ID, request);
+        adminService.updateConcert(ADMIN_ID, CONCERT_ID, updateRequestWithPoster("https://example.com/poster.jpg", null));
 
         // then
-        verify(concertImageRepository).deleteByConcertId(CONCERT_ID);
-        ArgumentCaptor<List<ConcertImage>> captor = ArgumentCaptor.forClass(List.class);
-        verify(concertImageRepository).saveAll(captor.capture());
-        assertThat(captor.getValue()).isEmpty();
+        assertThat(concert.getPosterUrl()).isEqualTo("https://example.com/poster.jpg");
+        verifyNoInteractions(imageUploadAttachmentService);
+    }
+
+    @Test
+    void should_attach_new_poster_and_release_previous_when_poster_upload_url_given_on_update() {
+        // given
+        Concert concert = buildConcert(CONCERT_ID, ConcertStatus.UPCOMING);
+        String dataPosterUrl = "https://img.comingg.com/concerts/posters/data/1/old.jpg";
+        concert.changePoster(dataPosterUrl);
+        given(concertRepository.findById(CONCERT_ID)).willReturn(Optional.of(concert));
+        AttachmentPlan plan = posterPlan();
+        given(imageUploadAttachmentService.plan(eq(ImageUploadTargetType.CONCERT_POSTER), eq(CONCERT_ID),
+                eq(List.of(POSTER_UPLOAD_URL)), eq(UploadPurpose.CONCERT_POSTER), eq(ADMIN_ID), any())).willReturn(plan);
+
+        // when
+        adminService.updateConcert(ADMIN_ID, CONCERT_ID, updateRequestWithPoster(POSTER_UPLOAD_URL, null));
+
+        // then
+        verify(imageUploadAttachmentService).apply(plan, CONCERT_ID);
+        verify(imageUploadAttachmentService).releaseUnrecorded(dataPosterUrl, "concerts/posters/");
+        assertThat(concert.getPosterUrl()).isEqualTo(POSTER_UPLOAD_URL);
+    }
+
+    @Test
+    void should_delete_poster_and_release_previous_when_empty_poster_url_given_on_update() {
+        // given
+        Concert concert = buildConcert(CONCERT_ID, ConcertStatus.UPCOMING);
+        given(concertRepository.findById(CONCERT_ID)).willReturn(Optional.of(concert));
+        AttachmentPlan plan = new AttachmentPlan(ImageUploadTargetType.CONCERT_POSTER, List.of(), List.of(),
+                ConcertPosterInvalidException::new);
+        given(imageUploadAttachmentService.plan(eq(ImageUploadTargetType.CONCERT_POSTER), eq(CONCERT_ID),
+                eq(List.of()), eq(UploadPurpose.CONCERT_POSTER), eq(ADMIN_ID), any())).willReturn(plan);
+
+        // when
+        adminService.updateConcert(ADMIN_ID, CONCERT_ID, updateRequestWithPoster("", null));
+
+        // then
+        verify(imageUploadAttachmentService).apply(plan, CONCERT_ID);
+        verify(imageUploadAttachmentService).releaseUnrecorded("https://example.com/poster.jpg", "concerts/posters/");
+        assertThat(concert.getPosterUrl()).isNull();
+    }
+
+    @Test
+    void should_throw_concert_poster_invalid_and_keep_poster_when_external_url_given_on_update() {
+        // given
+        Concert concert = buildConcert(CONCERT_ID, ConcertStatus.UPCOMING);
+        given(concertRepository.findById(CONCERT_ID)).willReturn(Optional.of(concert));
+        given(imageUploadAttachmentService.plan(any(), any(), any(), any(), any(), any()))
+                .willThrow(new ConcertPosterInvalidException());
+
+        // when & then
+        assertThatThrownBy(() -> adminService.updateConcert(ADMIN_ID, CONCERT_ID,
+                updateRequestWithPoster("https://ticket.example.com/other.jpg", null)))
+                .isInstanceOf(ConcertPosterInvalidException.class);
+        assertThat(concert.getPosterUrl()).isEqualTo("https://example.com/poster.jpg");
     }
 
     @Test
@@ -1220,7 +1276,7 @@ class AdminServiceTest {
         given(concertRepository.findById(CONCERT_ID)).willReturn(Optional.of(concert));
 
         // when
-        adminService.updateConcert(CONCERT_ID, request);
+        adminService.updateConcert(ADMIN_ID, CONCERT_ID, request);
 
         // then
         assertThat(concert.getTicketOpenAt()).isEqualTo(ticketOpenAt);
@@ -1237,7 +1293,7 @@ class AdminServiceTest {
         given(concertRepository.findById(CONCERT_ID)).willReturn(Optional.of(concert));
 
         // when
-        adminService.updateConcert(CONCERT_ID, request);
+        adminService.updateConcert(ADMIN_ID, CONCERT_ID, request);
 
         // then
         assertThat(concert.getTicketOpenAt()).isNull();
@@ -1252,7 +1308,7 @@ class AdminServiceTest {
         given(concertRepository.findById(999L)).willReturn(Optional.empty());
 
         // when & then
-        assertThatThrownBy(() -> adminService.updateConcert(999L, request))
+        assertThatThrownBy(() -> adminService.updateConcert(ADMIN_ID, 999L, request))
                 .isInstanceOf(ConcertNotFoundException.class);
     }
 

@@ -25,8 +25,6 @@ import com.Coming.Backend.concert.exception.ConcertNotFoundException;
 import com.Coming.Backend.concert.exception.SetlistUnavailableException;
 import com.Coming.Backend.concert.repository.ConcertArtistRepository;
 import com.Coming.Backend.concert.repository.ConcertBookingLinkRepository;
-import com.Coming.Backend.concert.entity.ConcertImage;
-import com.Coming.Backend.concert.repository.ConcertImageRepository;
 import com.Coming.Backend.concert.repository.ConcertRepository;
 import com.Coming.Backend.concert.repository.SetlistRepository;
 import com.Coming.Backend.concert.repository.SetlistCacheRepository;
@@ -65,7 +63,6 @@ public class ConcertService {
     private final ConcertRepository concertRepository;
     private final ConcertArtistRepository concertArtistRepository;
     private final ConcertBookingLinkRepository concertBookingLinkRepository;
-    private final ConcertImageRepository concertImageRepository;
     private final ArtistRepository artistRepository;
     private final ArtistAliasRepository artistAliasRepository;
     private final UserConcertCalendarRepository userConcertCalendarRepository;
@@ -238,7 +235,8 @@ public class ConcertService {
         return new ConcertDetailResponse(
                 concert.getId(),
                 concert.getPosterUrl(),
-                buildImageUrls(id),
+                // 공연 상세 이미지 기능 제거(Specification#5). 구버전 앱이 필드를 필수로 읽어 빈 배열로 남긴다
+                List.of(),
                 artists,
                 concert.getTitle(),
                 concert.getStartDate(),
@@ -306,11 +304,6 @@ public class ConcertService {
                 .toList();
     }
 
-    private List<String> buildImageUrls(Long concertId) {
-        return concertImageRepository.findByConcertIdOrderByPosition(concertId).stream()
-                .map(ConcertImage::getUrl)
-                .toList();
-    }
 
     private Map<Long, List<Long>> buildConcertArtistIdsMap(List<Long> concertIds) {
         if (concertIds.isEmpty()) {

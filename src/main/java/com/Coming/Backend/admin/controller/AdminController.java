@@ -253,19 +253,24 @@ public class AdminController {
     }
 
     @Operation(summary = "공연 직접 등록")
+    @ApiResponse(responseCode = "400", description = "INVALID_INPUT · CONCERT_POSTER_INVALID")
+    @ApiResponse(responseCode = "409", description = "CONCERT_ALREADY_EXISTS")
     @PostMapping("/concerts")
     public ResponseEntity<AdminConcertCreateResponse> createConcert(
+            @AuthenticationPrincipal Long adminId,
             @RequestBody @Valid AdminConcertCreateRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(adminService.createConcert(request));
+        return ResponseEntity.status(HttpStatus.CREATED).body(adminService.createConcert(adminId, request));
     }
 
     @Operation(summary = "공연 정보 수정")
+    @ApiResponse(responseCode = "400", description = "INVALID_INPUT · CONCERT_POSTER_INVALID")
     @ApiResponse(responseCode = "404", description = "CONCERT_NOT_FOUND")
     @PutMapping("/concerts/{id}")
     public ResponseEntity<Void> updateConcert(
+            @AuthenticationPrincipal Long adminId,
             @PathVariable Long id,
             @RequestBody @Valid AdminConcertUpdateRequest request) {
-        adminService.updateConcert(id, request);
+        adminService.updateConcert(adminId, id, request);
         return ResponseEntity.ok().build();
     }
 
