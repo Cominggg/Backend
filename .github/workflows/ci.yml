@@ -52,6 +52,11 @@ jobs:
       OAUTH2_REDIRECT_BASE_URI: http://localhost:3000/auth/callback
       DATA_PIPELINE_SECRET: test
       WITHDRAWN_ID_HMAC_KEY: test-withdrawn-identity-hmac-key-32bytes-min
+      R2_ACCOUNT_ID: test
+      R2_ACCESS_KEY_ID: test
+      R2_SECRET_ACCESS_KEY: test
+      R2_BUCKET: coming-images-test
+      IMAGE_PUBLIC_BASE_URL: https://img.test
 
     steps:
       - uses: actions/checkout@v4

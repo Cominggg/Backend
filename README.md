@@ -158,6 +158,16 @@ open -a Docker && docker start redis   # Docker 데몬이 꺼져 있으면 먼�
 ```
 
 > `application-local.yaml`은 gitignore 대상입니다. 필요한 값은 별도로 안내받아 로컬에 직접 추가해야 합니다.
+>
+> 이미지 스토리지(R2) 환경 변수 5개는 기본값이 없어 값이 없으면 기동·테스트가 실패합니다. 업로드를 쓰지 않는 로컬 실행과 테스트(R2는 mock)는 `.env`에 더미 값을 넣으면 됩니다. 실제 업로드를 확인할 때는 개발 버킷 `coming-images-dev` 자격 증명을 `application-local.yaml`에 둡니다.
+>
+> ```
+> R2_ACCOUNT_ID=local
+> R2_ACCESS_KEY_ID=local
+> R2_SECRET_ACCESS_KEY=local
+> R2_BUCKET=coming-images-dev
+> IMAGE_PUBLIC_BASE_URL=https://img.local.test
+> ```
 
 ## 테스트
 

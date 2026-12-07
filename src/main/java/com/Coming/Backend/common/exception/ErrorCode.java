@@ -85,6 +85,13 @@ public enum ErrorCode {
     INVALID_RATING_SCORE(HttpStatus.BAD_REQUEST, "별점은 0.5~5.0 사이 0.5 단위여야 합니다."),
     RATING_NOT_FOUND(HttpStatus.NOT_FOUND, "등록된 별점이 없습니다."),
 
+    // Upload
+    UPLOAD_CONTENT_TYPE_NOT_ALLOWED(HttpStatus.BAD_REQUEST, "허용되지 않는 이미지 형식입니다. JPEG·PNG·WebP만 올릴 수 있습니다."),
+    UPLOAD_SIZE_EXCEEDED(HttpStatus.BAD_REQUEST, "이미지 크기가 허용 상한을 초과합니다."),
+    UPLOAD_LIMIT_EXCEEDED(HttpStatus.TOO_MANY_REQUESTS, "업로드 한도를 초과했습니다. 잠시 후 다시 시도해주세요."),
+    UPLOAD_NOT_FOUND(HttpStatus.NOT_FOUND, "존재하지 않는 업로드입니다."),
+    UPLOAD_OBJECT_MISSING(HttpStatus.BAD_REQUEST, "업로드한 파일을 찾을 수 없습니다. 파일을 먼저 올려주세요."),
+
     // Pipeline
     PIPELINE_NOT_FOUND(HttpStatus.NOT_FOUND, "Data 파이프라인에서 해당 리소스를 찾을 수 없습니다."),
     PIPELINE_CONFLICT(HttpStatus.CONFLICT, "이미 처리 중인 수집 요청입니다. 잠시 후 다시 확인해주세요."),
