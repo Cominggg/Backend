@@ -58,7 +58,9 @@ import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Service
@@ -134,14 +136,13 @@ public class PostService {
         List<PostEntityTag> tags = postEntityTagRepository.findByPostId(id);
         List<PostEntityTagResponse> entityTags = mapEntityTagsByPost(tags).getOrDefault(id, List.of());
 
-        String authorNickname = userRepository.findById(post.getUserId())
-                .map(User::getNickname)
-                .orElse(null);
+        Optional<User> author = userRepository.findById(post.getUserId());
         Boolean isRecommended = userId == null ? null : postRecommendRepository.existsByUserIdAndPostId(userId, id);
 
         return new PostDetailResponse(
                 post.getId(),
-                authorNickname,
+                author.map(User::getNickname).orElse(null),
+                author.map(User::getProfileImageUrl).orElse(null),
                 post.getCategory(),
                 post.getTitle(),
                 removeUnavailableConcertMentions(TiptapContentCodec.read(post.getContent()), entityTags),
@@ -170,7 +171,7 @@ public class PostService {
     }
 
     /**
-     * Post 목록을 PostSummaryResponse 목록으로 변환한다. entityTags·authorNickname을 배치 조회해 채운다.
+     * Post 목록을 PostSummaryResponse 목록으로 변환한다. entityTags·작성자 닉네임·프로필 사진을 배치 조회해 채운다.
      * 백링크·통합검색 등 다른 조회 API에서도 재사용한다.
      */
     public List<PostSummaryResponse> toSummaryResponses(List<Post> posts) {
@@ -180,18 +181,18 @@ public class PostService {
         List<Long> postIds = posts.stream().map(Post::getId).toList();
         Map<Long, List<PostEntityTagResponse>> tagsByPost =
                 mapEntityTagsByPost(postEntityTagRepository.findByPostIdIn(postIds));
-        Map<Long, String> nicknameByUserId = userRepository.findAllByIdIn(
+        // 탈퇴 회원은 닉네임·프로필 사진이 null이라 그대로 null로 노출된다.
+        Map<Long, User> authorById = userRepository.findAllByIdIn(
                 posts.stream().map(Post::getUserId).collect(Collectors.toSet())
         ).stream()
-                // 탈퇴 회원은 닉네임이 null이라 toMap에 넣을 수 없으므로 제외한다(조회 시 null로 노출).
-                .filter(user -> user.getNickname() != null)
-                .collect(Collectors.toMap(User::getId, User::getNickname));
+                .collect(Collectors.toMap(User::getId, Function.identity()));
 
         return posts.stream().map(post -> {
             List<PostEntityTagResponse> tags = tagsByPost.getOrDefault(post.getId(), List.of());
             return new PostSummaryResponse(
                     post.getId(),
-                    nicknameByUserId.get(post.getUserId()),
+                    authorAttribute(authorById, post.getUserId(), User::getNickname),
+                    authorAttribute(authorById, post.getUserId(), User::getProfileImageUrl),
                     post.getCategory(),
                     post.getTitle(),
                     tags,
@@ -359,6 +360,11 @@ public class PostService {
         postEntityTagRepository.deleteByPostId(id);
         imageUploadAttachmentService.releaseAll(ImageUploadTargetType.POST, id);
         postRepository.delete(post);
+    }
+
+    private static String authorAttribute(Map<Long, User> authorById, Long userId, Function<User, String> attribute) {
+        User author = authorById.get(userId);
+        return author == null ? null : attribute.apply(author);
     }
 
     /**

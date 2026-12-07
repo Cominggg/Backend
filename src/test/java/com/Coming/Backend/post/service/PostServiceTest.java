@@ -654,6 +654,24 @@ class PostServiceTest {
     }
 
     @Test
+    void should_return_author_profile_image_url_when_post_detail_found() {
+        // given
+        Post post = buildPost(POST_ID, AUTHOR_ID, PostCategory.FREE, "제목", 0L);
+        User author = buildUser(AUTHOR_ID, "IU");
+        author.changeProfileImage("https://img.comingg.com/profiles/2026/12/iu.webp");
+        given(postRepository.findById(POST_ID)).willReturn(Optional.of(post));
+        given(postEntityTagRepository.findByPostId(POST_ID)).willReturn(List.of());
+        given(userRepository.findById(AUTHOR_ID)).willReturn(Optional.of(author));
+
+        // when
+        PostDetailResponse response = postService.getDetail(POST_ID, null);
+
+        // then
+        assertThat(response.authorNickname()).isEqualTo("IU");
+        assertThat(response.authorProfileImageUrl()).isEqualTo("https://img.comingg.com/profiles/2026/12/iu.webp");
+    }
+
+    @Test
     void should_return_null_recommended_and_false_author_when_user_id_not_given() {
         // given
         Post post = buildPost(POST_ID, AUTHOR_ID, PostCategory.FREE, "제목", 0L);
@@ -1025,6 +1043,24 @@ class PostServiceTest {
         // then
         assertThat(response.content()).hasSize(1);
         assertThat(response.content().get(0).authorNickname()).isNull();
+        assertThat(response.content().get(0).authorProfileImageUrl()).isNull();
+    }
+
+    @Test
+    void should_return_author_profile_image_url_in_summaries_when_author_has_profile_image() {
+        // given
+        Post post = buildPost(POST_ID, AUTHOR_ID, PostCategory.FREE, "제목", 3L);
+        User author = buildUser(AUTHOR_ID, "IU");
+        author.changeProfileImage("https://img.comingg.com/profiles/2026/12/iu.webp");
+        given(postEntityTagRepository.findByPostIdIn(List.of(POST_ID))).willReturn(List.of());
+        given(userRepository.findAllByIdIn(Set.of(AUTHOR_ID))).willReturn(List.of(author));
+
+        // when
+        List<PostSummaryResponse> response = postService.toSummaryResponses(List.of(post));
+
+        // then
+        assertThat(response.get(0).authorNickname()).isEqualTo("IU");
+        assertThat(response.get(0).authorProfileImageUrl()).isEqualTo("https://img.comingg.com/profiles/2026/12/iu.webp");
     }
 
     @Test

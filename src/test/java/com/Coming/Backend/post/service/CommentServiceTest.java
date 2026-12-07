@@ -148,8 +148,10 @@ class CommentServiceTest {
         given(commentRepository.findTopLevelByPostId(POST_ID, pageable)).willReturn(topLevelPage);
         given(commentRepository.findByParentCommentIdInOrderByCreatedAtAscIdAsc(List.of(COMMENT_ID)))
                 .willReturn(List.of(reply));
+        User replyAuthor = buildUser(OTHER_USER_ID, "뷔");
+        replyAuthor.changeProfileImage("https://img.comingg.com/profiles/2026/12/v.webp");
         given(userRepository.findAllByIdIn(Set.of(AUTHOR_ID, OTHER_USER_ID)))
-                .willReturn(List.of(buildUser(AUTHOR_ID, null), buildUser(OTHER_USER_ID, "뷔")));
+                .willReturn(List.of(buildUser(AUTHOR_ID, null), replyAuthor));
 
         // when
         PageResponse<CommentResponse> response = commentService.getComments(POST_ID, null, 0, 20);
@@ -157,7 +159,10 @@ class CommentServiceTest {
         // then
         CommentResponse topResponse = response.content().get(0);
         assertThat(topResponse.authorNickname()).isNull();
+        assertThat(topResponse.authorProfileImageUrl()).isNull();
         assertThat(topResponse.replies().get(0).authorNickname()).isEqualTo("뷔");
+        assertThat(topResponse.replies().get(0).authorProfileImageUrl())
+                .isEqualTo("https://img.comingg.com/profiles/2026/12/v.webp");
     }
 
     @Test

@@ -27,6 +27,7 @@ public enum ErrorCode {
     TERMS_NOT_AGREED(HttpStatus.BAD_REQUEST, "필수 약관에 동의해야 합니다."),
     BIRTH_YEAR_REQUIRED(HttpStatus.BAD_REQUEST, "생년은 필수입니다."),
     NICKNAME_REQUIRED(HttpStatus.BAD_REQUEST, "닉네임은 필수입니다."),
+    PROFILE_IMAGE_INVALID(HttpStatus.BAD_REQUEST, "프로필 사진으로 쓸 수 없는 이미지입니다. 사진을 다시 올려주세요."),
 
     // Artist
     ARTIST_NOT_FOUND(HttpStatus.NOT_FOUND, "존재하지 않는 아티스트입니다."),

@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.willAnswer;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -88,6 +89,9 @@ class AuthServiceTest {
 
     @Mock
     private UserUploadOpenPolicy userUploadOpenPolicy;
+
+    @Mock
+    private ProfileImageService profileImageService;
 
     private static final Long USER_ID = 1L;
     private static final String REFRESH_TOKEN = "valid-refresh-token";
@@ -541,6 +545,68 @@ class AuthServiceTest {
         assertThatThrownBy(() -> authService.updateMarketing(USER_ID, new MarketingUpdateRequest(true)))
                 .isInstanceOf(UserNotFoundException.class);
         verify(userRepository, never()).findById(any());
+    }
+
+    // -------------------------------------------------------------------------
+    // updateProfileImage / deleteProfileImage
+    // -------------------------------------------------------------------------
+
+    @Test
+    void should_change_profile_image_and_return_me_when_writable_user_updates() {
+        // given
+        String url = "https://img.comingg.com/profiles/2026/12/a.webp";
+        User user = buildUser();
+        given(userRepository.findById(USER_ID)).willReturn(Optional.of(user));
+        willAnswer(invocation -> {
+            user.changeProfileImage(url);
+            return null;
+        }).given(profileImageService).change(user, url);
+
+        // when
+        MeResponse response = authService.updateProfileImage(USER_ID, url);
+
+        // then
+        verify(userStatusValidator).validateWritable(USER_ID);
+        assertThat(response.profileImageUrl()).isEqualTo(url);
+    }
+
+    @Test
+    void should_throw_user_suspended_and_not_change_when_suspended_user_updates_profile_image() {
+        // given
+        willThrow(new UserSuspendedException(null, null)).given(userStatusValidator).validateWritable(USER_ID);
+
+        // when & then
+        assertThatThrownBy(() -> authService.updateProfileImage(USER_ID, "https://img.comingg.com/profiles/a.webp"))
+                .isInstanceOf(UserSuspendedException.class);
+        verify(profileImageService, never()).change(any(), any());
+    }
+
+    @Test
+    void should_remove_profile_image_without_writable_check_when_user_deletes() {
+        // given
+        User user = buildUser();
+        given(userRepository.findById(USER_ID)).willReturn(Optional.of(user));
+
+        // when
+        MeResponse response = authService.deleteProfileImage(USER_ID);
+
+        // then
+        verify(profileImageService).remove(user);
+        verify(userStatusValidator, never()).validateWritable(any());
+        assertThat(response.profileImageUrl()).isNull();
+    }
+
+    @Test
+    void should_throw_user_not_found_when_withdrawn_user_deletes_profile_image() {
+        // given
+        User user = User.builder().id(USER_ID).role(UserRole.USER).status(UserStatus.INACTIVE)
+                .provider("google").providerId("withdrawn:1").build();
+        given(userRepository.findById(USER_ID)).willReturn(Optional.of(user));
+
+        // when & then
+        assertThatThrownBy(() -> authService.deleteProfileImage(USER_ID))
+                .isInstanceOf(UserNotFoundException.class);
+        verify(profileImageService, never()).remove(any());
     }
 
     // -------------------------------------------------------------------------

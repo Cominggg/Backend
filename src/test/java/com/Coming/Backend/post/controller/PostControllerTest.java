@@ -121,7 +121,7 @@ class PostControllerTest {
 
     private PostDetailResponse detailWithCoverConcertId(Long coverConcertId) {
         return new PostDetailResponse(
-                POST_ID, "IU", PostCategory.REVIEW, "콘서트 후기", sampleContent(),
+                POST_ID, "IU", null, PostCategory.REVIEW, "콘서트 후기", sampleContent(),
                 List.of(new PostEntityTagResponse(EntityType.CONCERT, CONCERT_ID, "HER", "KSPO DOME", null, null)),
                 coverConcertId, 0L, 1L, 0L, null, true, LocalDateTime.now(), LocalDateTime.now()
         );
@@ -300,7 +300,7 @@ class PostControllerTest {
     void should_return_200_with_post_detail_when_post_exists() throws Exception {
         // given
         PostDetailResponse detail = new PostDetailResponse(
-                POST_ID, "IU", PostCategory.FREE, "제목", sampleContent(),
+                POST_ID, "IU", null, PostCategory.FREE, "제목", sampleContent(),
                 List.of(), null, 0L, 1L, 0L, null, true, LocalDateTime.now(), LocalDateTime.now()
         );
         given(postService.getDetail(eq(POST_ID), eq(USER_ID))).willReturn(detail);
@@ -340,7 +340,7 @@ class PostControllerTest {
     void should_serialize_entity_tags_in_service_order_when_post_detail_has_multiple_tags() throws Exception {
         // given
         PostDetailResponse detail = new PostDetailResponse(
-                POST_ID, "IU", PostCategory.REVIEW, "콘서트 후기", sampleContent(),
+                POST_ID, "IU", null, PostCategory.REVIEW, "콘서트 후기", sampleContent(),
                 List.of(
                         new PostEntityTagResponse(EntityType.CONCERT, 200L, "The Golden Hour", "잠실 올림픽주경기장", null, null),
                         new PostEntityTagResponse(EntityType.ARTIST, 1L, "IU", null, null, null),
@@ -382,7 +382,7 @@ class PostControllerTest {
     void should_return_200_with_page_response_when_getting_list() throws Exception {
         // given
         PostSummaryResponse summary = new PostSummaryResponse(
-                POST_ID, "IU", PostCategory.FREE, "제목", List.of(), null, 0L, 0L, LocalDateTime.now());
+                POST_ID, "IU", null, PostCategory.FREE, "제목", List.of(), null, 0L, 0L, LocalDateTime.now());
         PageResponse<PostSummaryResponse> pageResponse = new PageResponse<>(List.of(summary), 0, 20, 1, 1);
         given(postService.getList(isNull(), eq(0), eq(20))).willReturn(pageResponse);
 
@@ -400,7 +400,7 @@ class PostControllerTest {
     void should_return_cover_concert_id_in_list_item_when_post_has_cover_concert() throws Exception {
         // given
         PostSummaryResponse summary = new PostSummaryResponse(
-                POST_ID, "IU", PostCategory.REVIEW, "콘서트 후기",
+                POST_ID, "IU", null, PostCategory.REVIEW, "콘서트 후기",
                 List.of(new PostEntityTagResponse(EntityType.CONCERT, CONCERT_ID, "HER", "KSPO DOME", null, null)),
                 CONCERT_ID, 0L, 0L, LocalDateTime.now());
         PageResponse<PostSummaryResponse> pageResponse = new PageResponse<>(List.of(summary), 0, 20, 1, 1);
@@ -420,7 +420,7 @@ class PostControllerTest {
     void should_return_200_with_popular_posts_when_default_params_given() throws Exception {
         // given
         PostSummaryResponse summary = new PostSummaryResponse(
-                POST_ID, "IU", PostCategory.FREE, "인기 게시글", List.of(), null, 10L, 0L, LocalDateTime.now());
+                POST_ID, "IU", null, PostCategory.FREE, "인기 게시글", List.of(), null, 10L, 0L, LocalDateTime.now());
         given(postService.getPopular(eq(7), eq(5))).willReturn(List.of(summary));
 
         // when & then
@@ -439,7 +439,7 @@ class PostControllerTest {
     void should_return_200_with_page_response_when_getting_popular_board_with_default_params() throws Exception {
         // given
         PostSummaryResponse summary = new PostSummaryResponse(
-                POST_ID, "IU", PostCategory.FREE, "인기글", List.of(), null, 10L, 0L, LocalDateTime.now());
+                POST_ID, "IU", null, PostCategory.FREE, "인기글", List.of(), null, 10L, 0L, LocalDateTime.now());
         PageResponse<PostSummaryResponse> pageResponse = new PageResponse<>(List.of(summary), 0, 20, 1, 1);
         given(postService.getPopularBoard(eq(0), eq(20))).willReturn(pageResponse);
 

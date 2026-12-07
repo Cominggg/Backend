@@ -41,6 +41,8 @@ import com.Coming.Backend.artist.entity.Artist;
 import com.Coming.Backend.artist.entity.ArtistAlias;
 import com.Coming.Backend.artist.entity.ArtistUrl;
 import com.Coming.Backend.auth.entity.UserStatus;
+import com.Coming.Backend.auth.exception.UserNotFoundException;
+import com.Coming.Backend.auth.service.ProfileImageService;
 import com.Coming.Backend.auth.service.SuspensionService;
 import com.Coming.Backend.auth.service.WithdrawalService;
 import com.Coming.Backend.common.util.LikeEscapeUtils;
@@ -140,6 +142,7 @@ public class AdminService {
     private final DataPipelineClient dataPipelineClient;
     private final ArtistCollectLockRepository artistCollectLockRepository;
     private final ImageUploadAttachmentService imageUploadAttachmentService;
+    private final ProfileImageService profileImageService;
 
     /**
      * 어드민 아티스트 단건을 조회한다. 존재하지 않는 아티스트 ID이면 ArtistNotFoundException을 던진다.
@@ -455,6 +458,19 @@ public class AdminService {
     @Transactional
     public void unsuspendUser(Long userId) {
         suspensionService.unsuspend(userId);
+    }
+
+    /**
+     * 이용약관을 어긴 프로필 사진(신고·권리자 요청)을 지운다. 사진이 없어도 성공하고, 지운 사진은 커밋 직후 삭제한다.
+     *
+     * @throws UserNotFoundException 존재하지 않거나 탈퇴한 회원인 경우
+     */
+    @Transactional
+    public void deleteUserProfileImage(Long userId) {
+        User user = userRepository.findById(userId)
+                .filter(found -> found.getStatus() != UserStatus.INACTIVE)
+                .orElseThrow(UserNotFoundException::new);
+        profileImageService.remove(user);
     }
 
     /**

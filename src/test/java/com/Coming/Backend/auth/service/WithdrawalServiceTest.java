@@ -61,6 +61,9 @@ class WithdrawalServiceTest {
     @Mock
     private ApplicationEventPublisher eventPublisher;
 
+    @Mock
+    private ProfileImageService profileImageService;
+
     private static final Long USER_ID = 1L;
 
     private User buildUser(String provider, String appleRefreshToken) {
@@ -74,6 +77,21 @@ class WithdrawalServiceTest {
                 .providerId("provider-123")
                 .appleRefreshToken(appleRefreshToken)
                 .build();
+    }
+
+    @Test
+    void should_remove_profile_image_when_withdraw() {
+        // given
+        User user = buildUser("google", null);
+        user.changeProfileImage("https://img.comingg.com/profiles/2026/12/a.webp");
+        given(userRepository.findByIdForUpdate(USER_ID)).willReturn(Optional.of(user));
+
+        // when
+        withdrawalService.withdraw(USER_ID);
+
+        // then
+        verify(profileImageService).remove(user);
+        assertThat(user.getProfileImageUrl()).isNull();
     }
 
     @Test

@@ -223,6 +223,14 @@ public class AdminController {
         return ResponseEntity.noContent().build();
     }
 
+    @Operation(summary = "회원 프로필 사진 삭제")
+    @ApiResponse(responseCode = "404", description = "USER_NOT_FOUND")
+    @DeleteMapping("/users/{id}/profile-image")
+    public ResponseEntity<Void> deleteUserProfileImage(@PathVariable Long id) {
+        adminService.deleteUserProfileImage(id);
+        return ResponseEntity.noContent().build();
+    }
+
     @Operation(summary = "EXCLUDED 공연 목록 조회")
     @GetMapping("/concerts/excluded")
     public ResponseEntity<PageResponse<AdminExcludedConcertResponse>> getExcludedConcerts(

@@ -13,6 +13,7 @@ import com.Coming.Backend.auth.exception.BirthYearRequiredException;
 import com.Coming.Backend.auth.exception.NicknameDuplicateException;
 import com.Coming.Backend.auth.exception.NicknameRequiredException;
 import com.Coming.Backend.auth.exception.NicknameTooLongException;
+import com.Coming.Backend.auth.exception.ProfileImageInvalidException;
 import com.Coming.Backend.auth.exception.RefreshTokenExpiredException;
 import com.Coming.Backend.auth.exception.RefreshTokenInvalidException;
 import com.Coming.Backend.auth.entity.UserStatus;
@@ -56,6 +57,7 @@ public class AuthService {
     private final WithdrawalService withdrawalService;
     private final UserStatusValidator userStatusValidator;
     private final UserUploadOpenPolicy userUploadOpenPolicy;
+    private final ProfileImageService profileImageService;
 
     /**
      * 새 로그인 세션(기기)을 만들고 그 세션의 Refresh Token을 발급한다.
@@ -277,6 +279,39 @@ public class AuthService {
         }
     }
 
+    /**
+     * 본인이 올린 PROFILE 업로드로 프로필 사진을 등록하거나 바꾼다. 이전 사진은 커밋 직후 삭제한다.
+     *
+     * @throws UserSuspendedException       정지 중인 회원인 경우
+     * @throws UserNotFoundException        탈퇴한 회원인 경우
+     * @throws ProfileImageInvalidException 쓸 수 없는 업로드인 경우
+     */
+    @Transactional
+    public MeResponse updateProfileImage(Long userId, String imageUrl) {
+        userStatusValidator.validateWritable(userId);
+        User user = findActiveUser(userId);
+        profileImageService.change(user, imageUrl);
+        return toMeResponse(user);
+    }
+
+    /**
+     * 프로필 사진을 지운다. 정지 회원도 지울 수 있고, 사진이 없어도 성공한다.
+     *
+     * @throws UserNotFoundException 탈퇴한 회원인 경우
+     */
+    @Transactional
+    public MeResponse deleteProfileImage(Long userId) {
+        User user = findActiveUser(userId);
+        profileImageService.remove(user);
+        return toMeResponse(user);
+    }
+
+    private User findActiveUser(Long userId) {
+        return userRepository.findById(userId)
+                .filter(user -> user.getStatus() != UserStatus.INACTIVE)
+                .orElseThrow(UserNotFoundException::new);
+    }
+
     private MeResponse toMeResponse(User user) {
         return new MeResponse(
                 user.getId(),
@@ -284,6 +319,7 @@ public class AuthService {
                 user.getBirthYear(),
                 user.getRole().name(),
                 Boolean.TRUE.equals(user.getAgreedMarketing()),
+                user.getProfileImageUrl(),
                 userUploadOpenPolicy.isOpen()
         );
     }

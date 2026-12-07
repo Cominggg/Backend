@@ -1,5 +1,7 @@
 package com.Coming.Backend.admin.service;
 
+import com.Coming.Backend.auth.exception.UserNotFoundException;
+import com.Coming.Backend.auth.service.ProfileImageService;
 import com.Coming.Backend.admin.client.DataPipelineClient;
 import com.Coming.Backend.admin.dto.AdminArtistCollectRequest;
 import com.Coming.Backend.admin.dto.AdminArtistSearchResult;
@@ -198,6 +200,9 @@ class AdminServiceTest {
 
     @Mock
     private ImageUploadAttachmentService imageUploadAttachmentService;
+
+    @Mock
+    private ProfileImageService profileImageService;
 
     private static final String NOTICE_IMAGE_URL = "https://img.comingg.com/notices/2026/12/a.webp";
 
@@ -2848,5 +2853,36 @@ class AdminServiceTest {
 
         // then
         verify(withdrawalService).withdraw(USER_ID);
+    }
+
+    // -------------------------------------------------------------------------
+    // deleteUserProfileImage
+    // -------------------------------------------------------------------------
+
+    @Test
+    void should_remove_profile_image_when_admin_deletes_user_profile_image() {
+        // given
+        User user = User.builder().id(USER_ID).role(UserRole.USER).status(UserStatus.SUSPENDED)
+                .provider("google").providerId("google-1").build();
+        given(userRepository.findById(USER_ID)).willReturn(Optional.of(user));
+
+        // when
+        adminService.deleteUserProfileImage(USER_ID);
+
+        // then
+        verify(profileImageService).remove(user);
+    }
+
+    @Test
+    void should_throw_user_not_found_when_admin_deletes_profile_image_of_withdrawn_user() {
+        // given
+        User user = User.builder().id(USER_ID).role(UserRole.USER).status(UserStatus.INACTIVE)
+                .provider("google").providerId("withdrawn:10").build();
+        given(userRepository.findById(USER_ID)).willReturn(Optional.of(user));
+
+        // when & then
+        assertThatThrownBy(() -> adminService.deleteUserProfileImage(USER_ID))
+                .isInstanceOf(UserNotFoundException.class);
+        verify(profileImageService, never()).remove(any());
     }
 }

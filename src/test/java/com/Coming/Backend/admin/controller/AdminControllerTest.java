@@ -1245,7 +1245,7 @@ class AdminControllerTest {
     @Test
     void should_return_200_with_users_when_search_users() throws Exception {
         // given
-        AdminUserListItemResponse user = new AdminUserListItemResponse(USER_ID, "iu@example.com", "아이유팬", "kakao",
+        AdminUserListItemResponse user = new AdminUserListItemResponse(USER_ID, "iu@example.com", "아이유팬", null, "kakao",
                 UserRole.USER, UserStatus.SUSPENDED, LocalDateTime.of(2026, 11, 5, 12, 0, 0), ReportReason.SPAM, "2026-10-01");
         given(adminService.searchUsers(eq("아이유"), any(Pageable.class)))
                 .willReturn(new PageResponse<>(List.of(user), 0, 20, 1, 1));
@@ -1327,5 +1327,26 @@ class AdminControllerTest {
 
         // then
         verify(adminService).withdrawUser(USER_ID);
+    }
+
+    @Test
+    void should_return_204_when_delete_user_profile_image() throws Exception {
+        // when
+        mockMvc.perform(delete("/api/admin/users/{id}/profile-image", USER_ID))
+                .andExpect(status().isNoContent());
+
+        // then
+        verify(adminService).deleteUserProfileImage(USER_ID);
+    }
+
+    @Test
+    void should_return_404_when_delete_profile_image_of_withdrawn_user() throws Exception {
+        // given
+        willThrow(new UserNotFoundException()).given(adminService).deleteUserProfileImage(USER_ID);
+
+        // when & then
+        mockMvc.perform(delete("/api/admin/users/{id}/profile-image", USER_ID))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("USER_NOT_FOUND"));
     }
 }
