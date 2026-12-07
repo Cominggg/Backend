@@ -119,6 +119,14 @@ data-pipeline:
 setlist-fm:
   api-key: ${SETLISTFM_API_KEY:}
 
+# 이미지 스토리지 (Cloudflare R2). 값이 없으면 기동하지 않는다. 로컬 자격 증명은 application-local.yaml에 둔다
+r2:
+  account-id: ${R2_ACCOUNT_ID}
+  access-key-id: ${R2_ACCESS_KEY_ID}
+  secret-access-key: ${R2_SECRET_ACCESS_KEY}
+  bucket: ${R2_BUCKET}
+  public-base-url: ${IMAGE_PUBLIC_BASE_URL}
+
 rate-limit:
   capacity: 20
   refill-tokens: 10
