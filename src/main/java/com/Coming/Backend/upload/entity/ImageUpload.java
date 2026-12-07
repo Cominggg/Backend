@@ -17,7 +17,8 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 /**
- * R2 이미지 업로드 기록. 상태 전이는 동시 실행(정리 배치·블루-그린 두 슬롯)에 안전하도록
+ * R2 이미지 업로드 기록. {@code object_key}는 공개되는 최종 키이고, presigned PUT을 받는 스테이징 키
+ * ({@code incoming/{UUID}})는 최종 키와 같은 UUID로 계산한다. 상태 전이는 동시 실행(정리 배치·블루-그린 두 슬롯)에 안전하도록
  * 리포지토리의 조건부 UPDATE로 처리한다.
  */
 @Entity
@@ -27,6 +28,8 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor(access = AccessLevel.PRIVATE)
 @Builder
 public class ImageUpload extends BaseCreatedEntity {
+
+    public static final String STAGING_KEY_PREFIX = "incoming/";
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -67,6 +70,12 @@ public class ImageUpload extends BaseCreatedEntity {
                 .contentType(contentType)
                 .status(ImageUploadStatus.PENDING)
                 .build();
+    }
+
+    /** presigned PUT을 받는 스테이징 키. 최종 키 파일명의 UUID를 쓴다. */
+    public String getStagingKey() {
+        String fileName = objectKey.substring(objectKey.lastIndexOf('/') + 1);
+        return STAGING_KEY_PREFIX + fileName.substring(0, fileName.lastIndexOf('.'));
     }
 
     public boolean isOwnedBy(Long userId) {

@@ -6,29 +6,38 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 
 import java.net.URI;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Optional;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import software.amazon.awssdk.core.ResponseBytes;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.S3Configuration;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
-import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
-import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
+import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import software.amazon.awssdk.services.s3.model.GetObjectResponse;
+import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
+import software.amazon.awssdk.services.s3.model.ListObjectsV2Response;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.S3Exception;
+import software.amazon.awssdk.services.s3.model.S3Object;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 
 class ImageStorageTest {
 
     private static final String BUCKET = "coming-images-dev";
     private static final String OBJECT_KEY = "posts/2026/12/3f2a.webp";
+    private static final String STAGING_KEY = "incoming/3f2a";
 
     private S3Client s3Client;
     private S3Presigner s3Presigner;
@@ -47,6 +56,10 @@ class ImageStorageTest {
         imageStorage = new ImageStorage(s3Client, s3Presigner, BUCKET, "https://img.comingg.com/");
     }
 
+    private static S3Object object(String key, Instant lastModified) {
+        return S3Object.builder().key(key).lastModified(lastModified).build();
+    }
+
     @AfterEach
     void tearDown() {
         s3Presigner.close();
@@ -58,45 +71,93 @@ class ImageStorageTest {
         Instant before = Instant.now();
 
         // when
-        PresignedUpload presigned = imageStorage.presignPut(OBJECT_KEY, "image/webp", Duration.ofMinutes(10));
+        PresignedUpload presigned = imageStorage.presignPut(STAGING_KEY, "image/webp", 482113L, Duration.ofMinutes(10));
 
         // then
         assertThat(presigned.url())
-                .startsWith("https://account.r2.cloudflarestorage.com/" + BUCKET + "/" + OBJECT_KEY + "?")
+                .startsWith("https://account.r2.cloudflarestorage.com/" + BUCKET + "/" + STAGING_KEY + "?")
                 .contains("X-Amz-Signature=")
                 .contains("X-Amz-Expires=600")
-                .contains("content-type");
+                .contains("X-Amz-SignedHeaders=content-length%3Bcontent-type%3Bhost");
         assertThat(presigned.expiresAt()).isBetween(before.plusSeconds(599), Instant.now().plusSeconds(601));
     }
 
     @Test
-    void should_return_size_when_object_exists() {
+    void should_request_range_up_to_max_plus_one_byte_when_reading() {
         // given
-        given(s3Client.headObject(any(HeadObjectRequest.class)))
-                .willReturn(HeadObjectResponse.builder().contentLength(482113L).build());
+        given(s3Client.getObjectAsBytes(any(GetObjectRequest.class)))
+                .willReturn(ResponseBytes.fromByteArray(GetObjectResponse.builder().build(), new byte[]{1, 2}));
 
-        // when & then
-        assertThat(imageStorage.findSize(OBJECT_KEY)).contains(482113L);
+        // when
+        Optional<byte[]> content = imageStorage.readUpTo(STAGING_KEY, 2048);
+
+        // then
+        ArgumentCaptor<GetObjectRequest> captor = ArgumentCaptor.forClass(GetObjectRequest.class);
+        verify(s3Client).getObjectAsBytes(captor.capture());
+        assertThat(captor.getValue().range()).isEqualTo("bytes=0-2048");
+        assertThat(captor.getValue().key()).isEqualTo(STAGING_KEY);
+        assertThat(content).hasValueSatisfying(bytes -> assertThat(bytes).containsExactly(1, 2));
     }
 
     @Test
-    void should_return_empty_when_head_object_returns_404() {
+    void should_return_empty_when_reading_missing_object() {
         // given
-        given(s3Client.headObject(any(HeadObjectRequest.class)))
-                .willThrow(S3Exception.builder().statusCode(404).build());
+        given(s3Client.getObjectAsBytes(any(GetObjectRequest.class)))
+                .willThrow(NoSuchKeyException.builder().statusCode(404).build());
 
         // when & then
-        assertThat(imageStorage.findSize(OBJECT_KEY)).isEmpty();
+        assertThat(imageStorage.readUpTo(STAGING_KEY, 2048)).isEmpty();
     }
 
     @Test
-    void should_rethrow_when_head_object_fails_with_other_status() {
+    void should_rethrow_when_reading_fails_with_other_status() {
         // given
-        given(s3Client.headObject(any(HeadObjectRequest.class)))
+        given(s3Client.getObjectAsBytes(any(GetObjectRequest.class)))
                 .willThrow(S3Exception.builder().statusCode(500).build());
 
         // when & then
-        assertThatThrownBy(() -> imageStorage.findSize(OBJECT_KEY)).isInstanceOf(S3Exception.class);
+        assertThatThrownBy(() -> imageStorage.readUpTo(STAGING_KEY, 2048)).isInstanceOf(S3Exception.class);
+    }
+
+    @Test
+    void should_delete_only_objects_older_than_cutoff_across_pages_when_sweeping_prefix() {
+        // given
+        Instant cutoff = Instant.parse("2026-12-07T00:00:00Z");
+        given(s3Client.listObjectsV2(any(ListObjectsV2Request.class)))
+                .willReturn(ListObjectsV2Response.builder()
+                        .contents(object("incoming/old-1", cutoff.minusSeconds(1)), object("incoming/new", cutoff.plusSeconds(1)))
+                        .nextContinuationToken("next")
+                        .build())
+                .willReturn(ListObjectsV2Response.builder()
+                        .contents(object("incoming/old-2", cutoff.minusSeconds(60)))
+                        .build());
+
+        // when
+        int deleted = imageStorage.deleteObjectsOlderThan("incoming/", cutoff, 500);
+
+        // then
+        assertThat(deleted).isEqualTo(2);
+        ArgumentCaptor<DeleteObjectRequest> captor = ArgumentCaptor.forClass(DeleteObjectRequest.class);
+        verify(s3Client, times(2)).deleteObject(captor.capture());
+        assertThat(captor.getAllValues()).extracting(DeleteObjectRequest::key)
+                .containsExactly("incoming/old-1", "incoming/old-2");
+    }
+
+    @Test
+    void should_stop_at_limit_when_sweeping_prefix() {
+        // given
+        Instant cutoff = Instant.parse("2026-12-07T00:00:00Z");
+        given(s3Client.listObjectsV2(any(ListObjectsV2Request.class)))
+                .willReturn(ListObjectsV2Response.builder()
+                        .contents(object("incoming/a", cutoff.minusSeconds(1)), object("incoming/b", cutoff.minusSeconds(1)))
+                        .build());
+
+        // when
+        int deleted = imageStorage.deleteObjectsOlderThan("incoming/", cutoff, 1);
+
+        // then
+        assertThat(deleted).isEqualTo(1);
+        verify(s3Client, times(1)).deleteObject(any(DeleteObjectRequest.class));
     }
 
     @Test

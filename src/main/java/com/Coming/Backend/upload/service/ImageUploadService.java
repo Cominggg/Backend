@@ -26,16 +26,18 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
-import java.util.Arrays;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
  * presigned PUT URL 발급과 업로드 완료 확인 (uploads.md, image-policy.md).
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class ImageUploadService {
@@ -54,7 +56,8 @@ public class ImageUploadService {
     private final ImageMetadataStripper imageMetadataStripper;
 
     /**
-     * 업로드 기록을 PENDING으로 만들고 presigned PUT URL을 발급한다. 객체 키는 서버가 정한다.
+     * 업로드 기록을 PENDING으로 만들고 스테이징 키에 대한 presigned PUT URL을 발급한다. 객체 키는 서버가 정하고,
+     * URL에는 Content-Type과 size(정확한 바이트 수)를 Content-Length로 서명한다.
      *
      * @throws UploadForbiddenException             ADMIN 전용 purpose를 일반 회원이 요청한 경우
      * @throws UploadContentTypeNotAllowedException contentType이 허용 형식이 아닌 경우
@@ -82,7 +85,8 @@ public class ImageUploadService {
         String objectKey = objectKey(purpose, contentType, now);
         ImageUpload upload = imageUploadRepository.save(
                 ImageUpload.pending(userId, purpose, objectKey, contentType.getMimeType()));
-        PresignedUpload presigned = imageStorage.presignPut(objectKey, contentType.getMimeType(), PRESIGNED_URL_TTL);
+        PresignedUpload presigned = imageStorage.presignPut(
+                upload.getStagingKey(), contentType.getMimeType(), request.size(), PRESIGNED_URL_TTL);
         return new UploadCreateResponse(
                 upload.getId(),
                 presigned.url(),
@@ -91,8 +95,9 @@ public class ImageUploadService {
     }
 
     /**
-     * R2에 올라온 파일을 확인하고 메타데이터를 잘라 덮어쓴 뒤 COMPLETED로 바꾼다. 이미 확인한 업로드는 같은 응답을 돌려준다.
-     * 크기·형식 위반이면 객체를 지운다. R2 입출력 동안 DB 트랜잭션을 잡지 않도록 상태 변경만 조건부 UPDATE로 한다.
+     * 스테이징 객체를 purpose별 상한까지만 읽어 형식을 확인하고, 메타데이터를 잘라 최종 키에 쓴 뒤 COMPLETED로 바꾸고
+     * 스테이징 객체를 지운다. 이미 확인한 업로드는 같은 응답을 돌려준다(멱등). 크기·형식 위반이면 스테이징 객체를 지운다.
+     * R2 입출력 동안 DB 트랜잭션을 잡지 않도록 상태 변경만 조건부 UPDATE로 한다.
      *
      * @throws UploadNotFoundException             없는 업로드, 다른 회원의 업로드, 삭제 중이거나 정리된 업로드
      * @throws UploadObjectMissingException        R2에 파일이 없는 경우
@@ -104,35 +109,58 @@ public class ImageUploadService {
         if (upload.isVerified()) {
             return UploadCompleteResponse.of(upload, imageStorage.publicUrl(upload.getObjectKey()));
         }
-
-        String objectKey = upload.getObjectKey();
-        long storedSize = imageStorage.findSize(objectKey).orElseThrow(UploadObjectMissingException::new);
-        if (upload.getPurpose().exceedsMaxSize(storedSize)) {
-            imageStorage.delete(objectKey);
-            throw new UploadSizeExceededException();
-        }
-
-        byte[] content = imageStorage.read(objectKey);
-        ImageContentType declaredType = ImageContentType.fromMimeType(upload.getContentType())
+        ImageContentType contentType = ImageContentType.fromMimeType(upload.getContentType())
                 .orElseThrow(UploadContentTypeNotAllowedException::new);
-        byte[] stripped = stripMetadata(objectKey, content, declaredType);
-        if (!Arrays.equals(stripped, content)) {
-            imageStorage.write(objectKey, stripped, declaredType.getMimeType());
-        }
+        byte[] verified = readVerifiedContent(upload, contentType);
+        imageStorage.write(upload.getObjectKey(), verified, contentType.getMimeType());
 
-        if (imageUploadRepository.markCompleted(uploadId, stripped.length, LocalDateTime.now()) == 0) {
-            // 동시에 들어온 완료 요청이 먼저 처리했거나, 그사이 정리 대상이 됐다.
-            ImageUpload current = findOwnedUpload(userId, uploadId);
-            if (!current.isVerified()) {
-                throw new UploadNotFoundException();
-            }
-            return UploadCompleteResponse.of(current, imageStorage.publicUrl(objectKey));
+        if (imageUploadRepository.markCompleted(uploadId, verified.length, LocalDateTime.now()) == 0) {
+            return resolveConcurrentCompletion(userId, upload);
         }
-        return new UploadCompleteResponse(uploadId, imageStorage.publicUrl(objectKey),
-                declaredType.getMimeType(), stripped.length);
+        deleteStagingQuietly(upload);
+        return new UploadCompleteResponse(uploadId, imageStorage.publicUrl(upload.getObjectKey()),
+                contentType.getMimeType(), verified.length);
     }
 
-    private byte[] stripMetadata(String objectKey, byte[] content, ImageContentType declaredType) {
+    /**
+     * 스테이징 객체를 상한까지 읽어 크기·형식을 확인하고 메타데이터를 잘라낸 바이트를 돌려준다.
+     */
+    private byte[] readVerifiedContent(ImageUpload upload, ImageContentType contentType) {
+        String stagingKey = upload.getStagingKey();
+        long maxSize = upload.getPurpose().getMaxSizeBytes();
+        byte[] content = imageStorage.readUpTo(stagingKey, maxSize).orElseThrow(UploadObjectMissingException::new);
+        if (content.length > maxSize) {
+            imageStorage.delete(stagingKey);
+            throw new UploadSizeExceededException();
+        }
+        return stripMetadata(stagingKey, content, contentType);
+    }
+
+    /**
+     * 조건부 UPDATE가 0건일 때: 동시에 들어온 완료 요청이 먼저 처리했으면 같은 응답을 돌려주고,
+     * 그사이 정리 대상이 됐으면 방금 쓴 최종 객체가 기록 없이 남지 않도록 지운 뒤 404를 낸다.
+     */
+    private UploadCompleteResponse resolveConcurrentCompletion(Long userId, ImageUpload upload) {
+        Optional<ImageUpload> current = imageUploadRepository.findById(upload.getId())
+                .filter(found -> found.isOwnedBy(userId))
+                .filter(ImageUpload::isVerified);
+        if (current.isEmpty()) {
+            imageStorage.delete(upload.getObjectKey());
+            throw new UploadNotFoundException();
+        }
+        return UploadCompleteResponse.of(current.get(), imageStorage.publicUrl(upload.getObjectKey()));
+    }
+
+    /** 완료는 이미 커밋됐으므로 스테이징 삭제가 실패해도 응답은 성공으로 두고, 남은 객체는 정리 배치가 지운다. */
+    private void deleteStagingQuietly(ImageUpload upload) {
+        try {
+            imageStorage.delete(upload.getStagingKey());
+        } catch (RuntimeException e) {
+            log.warn("스테이징 객체 삭제 실패 — uploadId: {}, error: {}", upload.getId(), e.getMessage());
+        }
+    }
+
+    private byte[] stripMetadata(String stagingKey, byte[] content, ImageContentType declaredType) {
         boolean signatureMatches = imageMetadataStripper.detect(content)
                 .filter(declaredType::equals)
                 .isPresent();
@@ -143,7 +171,7 @@ public class ImageUploadService {
                 // 구조가 깨져 메타데이터 제거를 보장할 수 없으면 선언한 형식의 파일로 보지 않는다.
             }
         }
-        imageStorage.delete(objectKey);
+        imageStorage.delete(stagingKey);
         throw new UploadContentTypeNotAllowedException();
     }
 

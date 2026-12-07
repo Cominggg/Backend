@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
@@ -37,6 +38,7 @@ import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -48,6 +50,7 @@ class ImageUploadServiceTest {
     private static final Long OTHER_USER_ID = 2L;
     private static final Long UPLOAD_ID = 1024L;
     private static final String OBJECT_KEY = "posts/2026/12/3f2a.webp";
+    private static final String STAGING_KEY = "incoming/3f2a";
     private static final String PUBLIC_URL = "https://img.comingg.com/" + OBJECT_KEY;
     private static final long TWO_MB = 2L * 1024 * 1024;
     private static final long TEN_MB = 10L * 1024 * 1024;
@@ -82,7 +85,7 @@ class ImageUploadServiceTest {
         UploadCreateRequest request = new UploadCreateRequest(UploadPurpose.POST, "image/webp", 482113L);
         given(imageUploadRepository.countByUserIdAndCreatedAtAfter(eq(USER_ID), any())).willReturn(0L);
         given(imageUploadRepository.save(any(ImageUpload.class))).willAnswer(invocation -> withId(invocation.getArgument(0)));
-        given(imageStorage.presignPut(anyString(), eq("image/webp"), eq(ImageUploadService.PRESIGNED_URL_TTL)))
+        given(imageStorage.presignPut(anyString(), eq("image/webp"), eq(482113L), eq(ImageUploadService.PRESIGNED_URL_TTL)))
                 .willReturn(new PresignedUpload("https://r2.example/put", Instant.parse("2026-12-08T05:10:00.123Z")));
 
         // when
@@ -96,6 +99,8 @@ class ImageUploadServiceTest {
         assertThat(saved.getStatus()).isEqualTo(ImageUploadStatus.PENDING);
         assertThat(saved.getContentType()).isEqualTo("image/webp");
         assertThat(saved.getObjectKey()).matches("posts/\\d{4}/\\d{2}/[0-9a-f-]{36}\\.webp");
+        verify(imageStorage).presignPut(eq(saved.getStagingKey()), eq("image/webp"), eq(482113L), any());
+        assertThat(saved.getStagingKey()).matches("incoming/[0-9a-f-]{36}");
         assertThat(response.uploadId()).isEqualTo(UPLOAD_ID);
         assertThat(response.uploadUrl()).isEqualTo("https://r2.example/put");
         assertThat(response.headers()).isEqualTo(Map.of("Content-Type", "image/webp"));
@@ -109,7 +114,7 @@ class ImageUploadServiceTest {
         given(userRepository.findById(USER_ID)).willReturn(Optional.of(user(UserRole.ADMIN)));
         given(imageUploadRepository.countByUserIdAndCreatedAtAfter(eq(USER_ID), any())).willReturn(0L);
         given(imageUploadRepository.save(any(ImageUpload.class))).willAnswer(invocation -> withId(invocation.getArgument(0)));
-        given(imageStorage.presignPut(anyString(), anyString(), any()))
+        given(imageStorage.presignPut(anyString(), anyString(), anyLong(), any()))
                 .willReturn(new PresignedUpload("https://r2.example/put", Instant.now()));
 
         // when
@@ -214,11 +219,9 @@ class ImageUploadServiceTest {
     // -------------------------------------------------------------------------
 
     @Test
-    void should_strip_metadata_overwrite_and_mark_completed_when_object_has_metadata() {
+    void should_write_stripped_bytes_to_final_key_and_delete_staging_when_upload_valid() {
         // given
-        given(imageUploadRepository.findById(UPLOAD_ID)).willReturn(Optional.of(upload(ImageUploadStatus.PENDING, null)));
-        given(imageStorage.findSize(OBJECT_KEY)).willReturn(Optional.of((long) CONTENT.length));
-        given(imageStorage.read(OBJECT_KEY)).willReturn(CONTENT);
+        givenPendingStagingContent(CONTENT);
         given(imageMetadataStripper.detect(CONTENT)).willReturn(Optional.of(ImageContentType.WEBP));
         given(imageMetadataStripper.strip(CONTENT, ImageContentType.WEBP)).willReturn(STRIPPED);
         given(imageUploadRepository.markCompleted(eq(UPLOAD_ID), eq((long) STRIPPED.length), any())).willReturn(1);
@@ -228,27 +231,43 @@ class ImageUploadServiceTest {
         UploadCompleteResponse response = imageUploadService.complete(USER_ID, UPLOAD_ID);
 
         // then
-        verify(imageStorage).write(OBJECT_KEY, STRIPPED, "image/webp");
+        InOrder inOrder = inOrder(imageStorage, imageUploadRepository);
+        inOrder.verify(imageStorage).write(OBJECT_KEY, STRIPPED, "image/webp");
+        inOrder.verify(imageUploadRepository).markCompleted(eq(UPLOAD_ID), eq((long) STRIPPED.length), any());
+        inOrder.verify(imageStorage).delete(STAGING_KEY);
         assertThat(response).isEqualTo(new UploadCompleteResponse(UPLOAD_ID, PUBLIC_URL, "image/webp", STRIPPED.length));
     }
 
     @Test
-    void should_not_overwrite_object_when_no_metadata_removed() {
+    void should_read_staging_object_only_up_to_purpose_limit() {
         // given
-        given(imageUploadRepository.findById(UPLOAD_ID)).willReturn(Optional.of(upload(ImageUploadStatus.PENDING, null)));
-        given(imageStorage.findSize(OBJECT_KEY)).willReturn(Optional.of((long) CONTENT.length));
-        given(imageStorage.read(OBJECT_KEY)).willReturn(CONTENT);
+        givenPendingStagingContent(CONTENT);
         given(imageMetadataStripper.detect(CONTENT)).willReturn(Optional.of(ImageContentType.WEBP));
-        given(imageMetadataStripper.strip(CONTENT, ImageContentType.WEBP)).willReturn(CONTENT.clone());
-        given(imageUploadRepository.markCompleted(eq(UPLOAD_ID), eq((long) CONTENT.length), any())).willReturn(1);
+        given(imageMetadataStripper.strip(CONTENT, ImageContentType.WEBP)).willReturn(CONTENT);
+        given(imageUploadRepository.markCompleted(eq(UPLOAD_ID), anyLong(), any())).willReturn(1);
+
+        // when
+        imageUploadService.complete(USER_ID, UPLOAD_ID);
+
+        // then
+        verify(imageStorage).readUpTo(STAGING_KEY, TWO_MB);
+    }
+
+    @Test
+    void should_return_success_when_staging_deletion_fails_after_completion() {
+        // given
+        givenPendingStagingContent(CONTENT);
+        given(imageMetadataStripper.detect(CONTENT)).willReturn(Optional.of(ImageContentType.WEBP));
+        given(imageMetadataStripper.strip(CONTENT, ImageContentType.WEBP)).willReturn(STRIPPED);
+        given(imageUploadRepository.markCompleted(eq(UPLOAD_ID), anyLong(), any())).willReturn(1);
+        willThrow(new RuntimeException("R2 unavailable")).given(imageStorage).delete(STAGING_KEY);
         given(imageStorage.publicUrl(OBJECT_KEY)).willReturn(PUBLIC_URL);
 
         // when
         UploadCompleteResponse response = imageUploadService.complete(USER_ID, UPLOAD_ID);
 
         // then
-        verify(imageStorage, never()).write(anyString(), any(), anyString());
-        assertThat(response.size()).isEqualTo(CONTENT.length);
+        assertThat(response.url()).isEqualTo(PUBLIC_URL);
     }
 
     @Test
@@ -262,7 +281,7 @@ class ImageUploadServiceTest {
 
         // then
         assertThat(response).isEqualTo(new UploadCompleteResponse(UPLOAD_ID, PUBLIC_URL, "image/webp", 482113L));
-        verify(imageStorage, never()).findSize(anyString());
+        verify(imageStorage, never()).readUpTo(anyString(), anyLong());
         verify(imageUploadRepository, never()).markCompleted(anyLong(), anyLong(), any());
     }
 
@@ -314,10 +333,10 @@ class ImageUploadServiceTest {
     }
 
     @Test
-    void should_throw_object_missing_when_object_not_in_storage() {
+    void should_throw_object_missing_when_staging_object_not_in_storage() {
         // given
         given(imageUploadRepository.findById(UPLOAD_ID)).willReturn(Optional.of(upload(ImageUploadStatus.PENDING, null)));
-        given(imageStorage.findSize(OBJECT_KEY)).willReturn(Optional.empty());
+        given(imageStorage.readUpTo(STAGING_KEY, TWO_MB)).willReturn(Optional.empty());
 
         // when & then
         assertThatThrownBy(() -> imageUploadService.complete(USER_ID, UPLOAD_ID))
@@ -327,56 +346,50 @@ class ImageUploadServiceTest {
     }
 
     @Test
-    void should_delete_object_and_throw_size_exceeded_when_stored_object_exceeds_limit() {
+    void should_delete_staging_and_throw_size_exceeded_when_staging_object_exceeds_limit() {
         // given
-        given(imageUploadRepository.findById(UPLOAD_ID)).willReturn(Optional.of(upload(ImageUploadStatus.PENDING, null)));
-        given(imageStorage.findSize(OBJECT_KEY)).willReturn(Optional.of(TWO_MB + 1));
+        givenPendingStagingContent(new byte[(int) TWO_MB + 1]);
 
         // when & then
         assertThatThrownBy(() -> imageUploadService.complete(USER_ID, UPLOAD_ID))
                 .isInstanceOf(BusinessException.class)
                 .hasMessage(ErrorCode.UPLOAD_SIZE_EXCEEDED.getMessage());
-        verify(imageStorage).delete(OBJECT_KEY);
-        verify(imageStorage, never()).read(anyString());
+        verify(imageStorage).delete(STAGING_KEY);
+        verify(imageStorage, never()).write(anyString(), any(), anyString());
     }
 
     @Test
-    void should_delete_object_and_throw_content_type_not_allowed_when_signature_differs() {
+    void should_delete_staging_and_throw_content_type_not_allowed_when_signature_differs() {
         // given
-        given(imageUploadRepository.findById(UPLOAD_ID)).willReturn(Optional.of(upload(ImageUploadStatus.PENDING, null)));
-        given(imageStorage.findSize(OBJECT_KEY)).willReturn(Optional.of((long) CONTENT.length));
-        given(imageStorage.read(OBJECT_KEY)).willReturn(CONTENT);
+        givenPendingStagingContent(CONTENT);
         given(imageMetadataStripper.detect(CONTENT)).willReturn(Optional.of(ImageContentType.PNG));
 
         // when & then
         assertThatThrownBy(() -> imageUploadService.complete(USER_ID, UPLOAD_ID))
                 .isInstanceOf(BusinessException.class)
                 .hasMessage(ErrorCode.UPLOAD_CONTENT_TYPE_NOT_ALLOWED.getMessage());
-        verify(imageStorage).delete(OBJECT_KEY);
+        verify(imageStorage).delete(STAGING_KEY);
+        verify(imageStorage, never()).write(anyString(), any(), anyString());
         verify(imageUploadRepository, never()).markCompleted(anyLong(), anyLong(), any());
     }
 
     @Test
-    void should_delete_object_and_throw_content_type_not_allowed_when_signature_unknown() {
+    void should_delete_staging_and_throw_content_type_not_allowed_when_signature_unknown() {
         // given
-        given(imageUploadRepository.findById(UPLOAD_ID)).willReturn(Optional.of(upload(ImageUploadStatus.PENDING, null)));
-        given(imageStorage.findSize(OBJECT_KEY)).willReturn(Optional.of((long) CONTENT.length));
-        given(imageStorage.read(OBJECT_KEY)).willReturn(CONTENT);
+        givenPendingStagingContent(CONTENT);
         given(imageMetadataStripper.detect(CONTENT)).willReturn(Optional.empty());
 
         // when & then
         assertThatThrownBy(() -> imageUploadService.complete(USER_ID, UPLOAD_ID))
                 .isInstanceOf(BusinessException.class)
                 .hasMessage(ErrorCode.UPLOAD_CONTENT_TYPE_NOT_ALLOWED.getMessage());
-        verify(imageStorage).delete(OBJECT_KEY);
+        verify(imageStorage).delete(STAGING_KEY);
     }
 
     @Test
-    void should_delete_object_and_throw_content_type_not_allowed_when_image_structure_malformed() {
+    void should_delete_staging_and_throw_content_type_not_allowed_when_image_structure_malformed() {
         // given
-        given(imageUploadRepository.findById(UPLOAD_ID)).willReturn(Optional.of(upload(ImageUploadStatus.PENDING, null)));
-        given(imageStorage.findSize(OBJECT_KEY)).willReturn(Optional.of((long) CONTENT.length));
-        given(imageStorage.read(OBJECT_KEY)).willReturn(CONTENT);
+        givenPendingStagingContent(CONTENT);
         given(imageMetadataStripper.detect(CONTENT)).willReturn(Optional.of(ImageContentType.WEBP));
         given(imageMetadataStripper.strip(CONTENT, ImageContentType.WEBP)).willThrow(new MalformedImageException());
 
@@ -384,7 +397,7 @@ class ImageUploadServiceTest {
         assertThatThrownBy(() -> imageUploadService.complete(USER_ID, UPLOAD_ID))
                 .isInstanceOf(BusinessException.class)
                 .hasMessage(ErrorCode.UPLOAD_CONTENT_TYPE_NOT_ALLOWED.getMessage());
-        verify(imageStorage).delete(OBJECT_KEY);
+        verify(imageStorage).delete(STAGING_KEY);
         verify(imageStorage, never()).write(anyString(), any(), anyString());
     }
 
@@ -394,8 +407,7 @@ class ImageUploadServiceTest {
         given(imageUploadRepository.findById(UPLOAD_ID))
                 .willReturn(Optional.of(upload(ImageUploadStatus.PENDING, null)))
                 .willReturn(Optional.of(upload(ImageUploadStatus.COMPLETED, (long) STRIPPED.length)));
-        given(imageStorage.findSize(OBJECT_KEY)).willReturn(Optional.of((long) CONTENT.length));
-        given(imageStorage.read(OBJECT_KEY)).willReturn(CONTENT);
+        given(imageStorage.readUpTo(STAGING_KEY, TWO_MB)).willReturn(Optional.of(CONTENT));
         given(imageMetadataStripper.detect(CONTENT)).willReturn(Optional.of(ImageContentType.WEBP));
         given(imageMetadataStripper.strip(CONTENT, ImageContentType.WEBP)).willReturn(STRIPPED);
         given(imageUploadRepository.markCompleted(eq(UPLOAD_ID), anyLong(), any())).willReturn(0);
@@ -406,24 +418,48 @@ class ImageUploadServiceTest {
 
         // then
         assertThat(response).isEqualTo(new UploadCompleteResponse(UPLOAD_ID, PUBLIC_URL, "image/webp", STRIPPED.length));
+        verify(imageStorage, never()).delete(OBJECT_KEY);
     }
 
     @Test
-    void should_throw_not_found_when_upload_became_deleting_during_completion() {
+    void should_delete_written_final_object_and_throw_not_found_when_upload_became_deleting_during_completion() {
         // given
         given(imageUploadRepository.findById(UPLOAD_ID))
                 .willReturn(Optional.of(upload(ImageUploadStatus.PENDING, null)))
                 .willReturn(Optional.of(upload(ImageUploadStatus.DELETING, null)));
-        given(imageStorage.findSize(OBJECT_KEY)).willReturn(Optional.of((long) CONTENT.length));
-        given(imageStorage.read(OBJECT_KEY)).willReturn(CONTENT);
+        given(imageStorage.readUpTo(STAGING_KEY, TWO_MB)).willReturn(Optional.of(CONTENT));
         given(imageMetadataStripper.detect(CONTENT)).willReturn(Optional.of(ImageContentType.WEBP));
-        given(imageMetadataStripper.strip(CONTENT, ImageContentType.WEBP)).willReturn(CONTENT.clone());
+        given(imageMetadataStripper.strip(CONTENT, ImageContentType.WEBP)).willReturn(CONTENT);
         given(imageUploadRepository.markCompleted(eq(UPLOAD_ID), anyLong(), any())).willReturn(0);
 
         // when & then
         assertThatThrownBy(() -> imageUploadService.complete(USER_ID, UPLOAD_ID))
                 .isInstanceOf(BusinessException.class)
                 .hasMessage(ErrorCode.UPLOAD_NOT_FOUND.getMessage());
+        verify(imageStorage).delete(OBJECT_KEY);
+    }
+
+    @Test
+    void should_delete_written_final_object_and_throw_not_found_when_record_purged_during_completion() {
+        // given
+        given(imageUploadRepository.findById(UPLOAD_ID))
+                .willReturn(Optional.of(upload(ImageUploadStatus.PENDING, null)))
+                .willReturn(Optional.empty());
+        given(imageStorage.readUpTo(STAGING_KEY, TWO_MB)).willReturn(Optional.of(CONTENT));
+        given(imageMetadataStripper.detect(CONTENT)).willReturn(Optional.of(ImageContentType.WEBP));
+        given(imageMetadataStripper.strip(CONTENT, ImageContentType.WEBP)).willReturn(CONTENT);
+        given(imageUploadRepository.markCompleted(eq(UPLOAD_ID), anyLong(), any())).willReturn(0);
+
+        // when & then
+        assertThatThrownBy(() -> imageUploadService.complete(USER_ID, UPLOAD_ID))
+                .isInstanceOf(BusinessException.class)
+                .hasMessage(ErrorCode.UPLOAD_NOT_FOUND.getMessage());
+        verify(imageStorage).delete(OBJECT_KEY);
+    }
+
+    private void givenPendingStagingContent(byte[] content) {
+        given(imageUploadRepository.findById(UPLOAD_ID)).willReturn(Optional.of(upload(ImageUploadStatus.PENDING, null)));
+        given(imageStorage.readUpTo(STAGING_KEY, TWO_MB)).willReturn(Optional.of(content));
     }
 
     // -------------------------------------------------------------------------

@@ -1,6 +1,7 @@
 package com.Coming.Backend.upload.storage;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Optional;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -8,10 +9,12 @@ import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
-import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
+import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
+import software.amazon.awssdk.services.s3.model.ListObjectsV2Response;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.S3Exception;
+import software.amazon.awssdk.services.s3.model.S3Object;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 import software.amazon.awssdk.services.s3.presigner.model.PresignedPutObjectRequest;
 import software.amazon.awssdk.services.s3.presigner.model.PutObjectPresignRequest;
@@ -41,13 +44,15 @@ public class ImageStorage {
     }
 
     /**
-     * Content-Type을 서명에 넣은 PUT URL을 발급한다. 클라이언트가 다른 Content-Type으로 올리면 R2가 403으로 거부한다.
+     * Content-Type과 Content-Length를 서명에 넣은 PUT URL을 발급한다. 클라이언트가 다른 형식이나 다른 길이의 본문을
+     * 올리면 R2가 서명 불일치(403)로 거부한다.
      */
-    public PresignedUpload presignPut(String objectKey, String contentType, Duration ttl) {
+    public PresignedUpload presignPut(String objectKey, String contentType, long contentLength, Duration ttl) {
         PutObjectRequest putRequest = PutObjectRequest.builder()
                 .bucket(bucket)
                 .key(objectKey)
                 .contentType(contentType)
+                .contentLength(contentLength)
                 .build();
         PresignedPutObjectRequest presigned = s3Presigner.presignPutObject(PutObjectPresignRequest.builder()
                 .signatureDuration(ttl)
@@ -57,27 +62,22 @@ public class ImageStorage {
     }
 
     /**
-     * 객체 크기(바이트). 객체가 없으면 빈 값.
+     * 객체 앞부분을 최대 {@code maxBytes + 1}바이트까지 읽는다. 돌려받은 길이가 maxBytes보다 크면 상한을 넘는 객체다.
+     * 범위 요청이라 객체가 아무리 커도 메모리에 상한 이상 올리지 않는다. 객체가 없으면 빈 값.
      */
-    public Optional<Long> findSize(String objectKey) {
+    public Optional<byte[]> readUpTo(String objectKey, long maxBytes) {
         try {
-            return Optional.of(s3Client.headObject(HeadObjectRequest.builder()
+            return Optional.of(s3Client.getObjectAsBytes(GetObjectRequest.builder()
                     .bucket(bucket)
                     .key(objectKey)
-                    .build()).contentLength());
+                    .range("bytes=0-" + maxBytes)
+                    .build()).asByteArray());
         } catch (S3Exception e) {
             if (isNotFound(e)) {
                 return Optional.empty();
             }
             throw e;
         }
-    }
-
-    public byte[] read(String objectKey) {
-        return s3Client.getObjectAsBytes(GetObjectRequest.builder()
-                .bucket(bucket)
-                .key(objectKey)
-                .build()).asByteArray();
     }
 
     public void write(String objectKey, byte[] content, String contentType) {
@@ -102,6 +102,34 @@ public class ImageStorage {
                 throw e;
             }
         }
+    }
+
+    /**
+     * prefix 아래에서 마지막 수정이 olderThan 이전인 객체를 최대 limit건 지운다.
+     *
+     * @return 지운 건수
+     */
+    public int deleteObjectsOlderThan(String prefix, Instant olderThan, int limit) {
+        int deleted = 0;
+        String continuationToken = null;
+        do {
+            ListObjectsV2Response page = s3Client.listObjectsV2(ListObjectsV2Request.builder()
+                    .bucket(bucket)
+                    .prefix(prefix)
+                    .continuationToken(continuationToken)
+                    .build());
+            for (S3Object object : page.contents()) {
+                if (deleted >= limit) {
+                    return deleted;
+                }
+                if (object.lastModified().isBefore(olderThan)) {
+                    delete(object.key());
+                    deleted++;
+                }
+            }
+            continuationToken = page.nextContinuationToken();
+        } while (continuationToken != null);
+        return deleted;
     }
 
     public String publicUrl(String objectKey) {

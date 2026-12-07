@@ -26,7 +26,7 @@ class ImageUploadCleanupSchedulerTest {
     @Test
     void should_call_clean_up_without_exception_when_nothing_to_clean() {
         // given
-        given(imageUploadCleanupService.cleanUp()).willReturn(new CleanupResult(0, 0));
+        given(imageUploadCleanupService.cleanUp()).willReturn(new CleanupResult(0, 0, 0));
 
         // when & then
         assertThatCode(() -> imageUploadCleanupScheduler.cleanUp()).doesNotThrowAnyException();
@@ -36,7 +36,7 @@ class ImageUploadCleanupSchedulerTest {
     @Test
     void should_call_clean_up_without_exception_when_uploads_cleaned() {
         // given
-        given(imageUploadCleanupService.cleanUp()).willReturn(new CleanupResult(3, 5));
+        given(imageUploadCleanupService.cleanUp()).willReturn(new CleanupResult(3, 5, 2));
 
         // when & then
         assertThatCode(() -> imageUploadCleanupScheduler.cleanUp()).doesNotThrowAnyException();

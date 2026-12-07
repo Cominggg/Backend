@@ -20,8 +20,9 @@ public class ImageUploadCleanupScheduler {
     @Scheduled(cron = "0 0 * * * *", zone = "Asia/Seoul")
     public void cleanUp() {
         CleanupResult result = imageUploadCleanupService.cleanUp();
-        if (result.marked() > 0 || result.purged() > 0) {
-            log.info("이미지 업로드 정리 — 삭제 대상 전환: {}, 삭제: {}", result.marked(), result.purged());
+        if (result.marked() > 0 || result.purged() > 0 || result.stagingDeleted() > 0) {
+            log.info("이미지 업로드 정리 — 삭제 대상 전환: {}, 삭제: {}, 스테이징 삭제: {}",
+                    result.marked(), result.purged(), result.stagingDeleted());
         }
     }
 }
