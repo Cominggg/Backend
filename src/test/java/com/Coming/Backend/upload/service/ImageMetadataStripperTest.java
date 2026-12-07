@@ -217,6 +217,16 @@ class ImageMetadataStripperTest {
     }
 
     @Test
+    void should_throw_malformed_when_jpeg_eoi_comes_before_sos() {
+        // given
+        byte[] data = concat(SOI, APP0, DQT, EOI);
+
+        // when & then
+        assertThatThrownBy(() -> stripper.strip(data, ImageContentType.JPEG))
+                .isInstanceOf(MalformedImageException.class);
+    }
+
+    @Test
     void should_throw_malformed_when_jpeg_has_no_eoi() {
         // given
         byte[] data = concat(SOI, APP0, DQT, SCAN);

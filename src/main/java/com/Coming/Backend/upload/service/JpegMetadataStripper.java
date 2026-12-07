@@ -8,7 +8,7 @@ import java.util.Arrays;
 /**
  * JPEG 메타데이터 제거. SOS 뒤 압축 데이터 사이에 나오는 세그먼트까지 표지를 따라가며
  * APP1(EXIF·XMP)·APP13(IPTC)·COM·APP2 MPF를 버리고 EOI 뒤 바이트(MPF 보조 이미지 등)를 잘라낸다.
- * APP0·APP2 ICC·APP14 등 색 표현에 필요한 세그먼트는 남긴다.
+ * APP0·APP2 ICC·APP14 등 색 표현에 필요한 세그먼트는 남긴다. SOS 전에 EOI가 나오면(이미지 데이터 없음) 깨진 파일로 본다.
  * EXIF 방향값이 1이 아니면 방향값만 담은 최소 APP1을 다시 넣어 회전이 유지되게 한다.
  */
 final class JpegMetadataStripper {
@@ -33,6 +33,7 @@ final class JpegMetadataStripper {
     private int orientationInsertAt = 2;
     private int orientation = DEFAULT_ORIENTATION;
     private boolean orientationFound;
+    private boolean scanFound;
 
     private JpegMetadataStripper(byte[] data) {
         this.data = data;
@@ -50,6 +51,7 @@ final class JpegMetadataStripper {
         while (true) {
             int marker = readMarker();
             if (marker == EOI) {
+                require(scanFound);
                 out.write(0xFF);
                 out.write(EOI);
                 return withOrientation(out.toByteArray());
@@ -66,6 +68,7 @@ final class JpegMetadataStripper {
             }
             firstSegment = false;
             if (marker == SOS) {
+                scanFound = true;
                 copyEntropyCodedData();
             }
         }
