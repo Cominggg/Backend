@@ -1,6 +1,7 @@
 package com.Coming.Backend.upload.event;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
 
@@ -50,6 +51,17 @@ class ImageUploadReleasedListenerTest {
 
         // then
         verify(imageUploadCleanupService).purge(deleting);
+    }
+
+    @Test
+    void should_not_throw_when_lookup_fails_after_commit() {
+        // given
+        given(imageUploadRepository.findByIdInAndStatus(List.of(1L), ImageUploadStatus.DELETING))
+                .willThrow(new RuntimeException("DB unavailable"));
+
+        // when & then
+        assertThatCode(() -> imageUploadReleasedListener.onReleased(new ImageUploadReleasedEvent(List.of(1L))))
+                .doesNotThrowAnyException();
     }
 
     @Test

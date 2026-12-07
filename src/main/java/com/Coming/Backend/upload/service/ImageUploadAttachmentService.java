@@ -48,6 +48,9 @@ public class ImageUploadAttachmentService {
     /**
      * 도메인에서 빠진 이미지의 업로드를 DELETING으로 바꾸고, 커밋 직후 객체와 기록을 지운다.
      * 업로드 기록이 없는 URL(외부 URL, Data가 수집한 포스터)과 ATTACHED가 아닌 업로드는 건너뛴다.
+     * <p>
+     * 회원 범위를 확인하지 않으므로, 호출하는 쪽은 "빠진 URL"을 반드시 <b>서버에 저장된 이전 값</b>(이전 본문·이전 프로필
+     * URL)과 새 값을 비교해 구해야 한다. 요청 본문의 URL을 그대로 넘기면 다른 회원의 사진을 지울 수 있다.
      */
     @Transactional
     public void release(Collection<String> urls) {
