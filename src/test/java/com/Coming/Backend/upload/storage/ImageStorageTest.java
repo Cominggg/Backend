@@ -221,4 +221,12 @@ class ImageStorageTest {
         assertThat(imageStorage.objectKeyOf("https://img.comingg.com/")).isEmpty();
         assertThat(imageStorage.objectKeyOf(null)).isEmpty();
     }
+
+    @Test
+    void should_return_empty_when_public_image_url_has_query_or_fragment() {
+        // when & then
+        assertThat(imageStorage.objectKeyOf("https://img.comingg.com/" + OBJECT_KEY + "?v=1")).isEmpty();
+        assertThat(imageStorage.objectKeyOf("https://img.comingg.com/" + OBJECT_KEY + "#top")).isEmpty();
+        assertThat(imageStorage.objectKeyOf("https://img.comingg.com/" + OBJECT_KEY + "?")).isEmpty();
+    }
 }

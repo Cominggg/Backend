@@ -149,11 +149,13 @@ public class ImageStorage {
     }
 
     /**
-     * 공개 URL에서 객체 키를 꺼낸다. 이 버킷의 공개 도메인 URL이 아니면 빈 값.
+     * 공개 URL에서 객체 키를 꺼낸다. 이 버킷의 공개 도메인 URL이 아니거나 쿼리·프래그먼트가 붙어 있으면 빈 값.
+     * 서버가 만드는 객체 키에는 '?'·'#'이 없으므로, 붙은 URL은 저장된 URL과 다른 값으로 보고 거부한다.
      */
     public Optional<String> objectKeyOf(String url) {
         String prefix = publicBaseUrl + "/";
-        if (url == null || !url.startsWith(prefix) || url.length() == prefix.length()) {
+        if (url == null || !url.startsWith(prefix) || url.length() == prefix.length()
+                || url.indexOf('?') >= 0 || url.indexOf('#') >= 0) {
             return Optional.empty();
         }
         return Optional.of(url.substring(prefix.length()));
