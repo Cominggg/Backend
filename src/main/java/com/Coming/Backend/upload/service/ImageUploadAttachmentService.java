@@ -88,7 +88,9 @@ public class ImageUploadAttachmentService {
     @Transactional
     public void apply(AttachmentPlan plan, Long targetId) {
         LocalDateTime now = LocalDateTime.now();
-        for (Long uploadId : plan.newUploadIds()) {
+        // 행 잠금을 항상 id 오름차순으로 잡는다. 같은 사진들을 다른 순서로 넣는 두 요청이나 id 순으로 갱신하는
+        // 정리 배치와 겹쳐도 서로 반대 순서로 잠금을 기다리는 교착이 생기지 않는다
+        for (Long uploadId : plan.newUploadIds().stream().sorted().toList()) {
             if (imageUploadRepository.markAttached(uploadId, plan.targetType(), targetId, now) == 0) {
                 throw plan.onInvalid().get();
             }

@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -26,6 +27,7 @@ import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -247,6 +249,22 @@ class ImageUploadAttachmentServiceTest {
         // then
         verify(imageUploadRepository).markDeletingAttached(List.of(3L));
         verify(eventPublisher).publishEvent(new ImageUploadReleasedEvent(List.of(3L)));
+    }
+
+    @Test
+    void should_mark_attached_in_ascending_id_order_when_content_order_differs() {
+        // given
+        AttachmentPlan plan = new AttachmentPlan(TARGET, List.of(3L, 1L, 2L), List.of(), InvalidInputException::new);
+        given(imageUploadRepository.markAttached(anyLong(), eq(TARGET), eq(POST_ID), any())).willReturn(1);
+
+        // when
+        imageUploadAttachmentService.apply(plan, POST_ID);
+
+        // then
+        InOrder order = inOrder(imageUploadRepository);
+        order.verify(imageUploadRepository).markAttached(eq(1L), eq(TARGET), eq(POST_ID), any());
+        order.verify(imageUploadRepository).markAttached(eq(2L), eq(TARGET), eq(POST_ID), any());
+        order.verify(imageUploadRepository).markAttached(eq(3L), eq(TARGET), eq(POST_ID), any());
     }
 
     @Test
