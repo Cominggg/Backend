@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.Coming.Backend.notice.entity.Notice;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
@@ -88,5 +89,28 @@ class NoticeRepositoryTest {
         // then
         assertThat(result).extracting(Notice::getId)
                 .containsSubsequence(newerNotice.getId(), olderNotice.getId());
+    }
+
+    @Test
+    void should_return_notice_when_find_by_id_for_update_with_saved_id() {
+        // given
+        Notice saved = noticeRepository.save(buildNotice("잠금 공지", true));
+        entityManager.flush();
+        entityManager.clear();
+
+        // when
+        Optional<Notice> result = noticeRepository.findByIdForUpdate(saved.getId());
+
+        // then
+        assertThat(result).get().extracting(Notice::getId).isEqualTo(saved.getId());
+    }
+
+    @Test
+    void should_return_empty_when_find_notice_by_id_for_update_with_unknown_id() {
+        // when
+        Optional<Notice> result = noticeRepository.findByIdForUpdate(Long.MAX_VALUE);
+
+        // then
+        assertThat(result).isEmpty();
     }
 }

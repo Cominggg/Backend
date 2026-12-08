@@ -2367,7 +2367,7 @@ class AdminServiceTest {
         Notice notice = buildNotice(NOTICE_ID, "점검 안내", noticeContentJson("9월 20일 점검이 진행됩니다."), true);
         AdminNoticeUpdateRequest request =
                 new AdminNoticeUpdateRequest("점검 안내 (수정)", noticeContent("9월 21일로 연기되었습니다."), null);
-        given(noticeRepository.findById(NOTICE_ID)).willReturn(Optional.of(notice));
+        given(noticeRepository.findByIdForUpdate(NOTICE_ID)).willReturn(Optional.of(notice));
 
         // when
         adminService.updateNotice(ADMIN_ID, NOTICE_ID, request);
@@ -2381,7 +2381,7 @@ class AdminServiceTest {
     void should_sync_notice_images_by_saving_admin_when_content_given_on_update() {
         // given
         Notice notice = buildNotice(NOTICE_ID, "점검 안내", noticeContentJson("본문"), true);
-        given(noticeRepository.findById(NOTICE_ID)).willReturn(Optional.of(notice));
+        given(noticeRepository.findByIdForUpdate(NOTICE_ID)).willReturn(Optional.of(notice));
         AttachmentPlan plan = new AttachmentPlan(ImageUploadTargetType.NOTICE, List.of(), List.of(3L),
                 ContentImageInvalidException::new);
         given(imageUploadAttachmentService.plan(eq(ImageUploadTargetType.NOTICE), eq(NOTICE_ID),
@@ -2400,7 +2400,7 @@ class AdminServiceTest {
         // given
         Notice notice = buildNotice(NOTICE_ID, "점검 안내", noticeContentJson("9월 20일 점검이 진행됩니다."), true);
         AdminNoticeUpdateRequest request = new AdminNoticeUpdateRequest("점검 안내 (수정)", null, null);
-        given(noticeRepository.findById(NOTICE_ID)).willReturn(Optional.of(notice));
+        given(noticeRepository.findByIdForUpdate(NOTICE_ID)).willReturn(Optional.of(notice));
 
         // when
         adminService.updateNotice(ADMIN_ID, NOTICE_ID, request);
@@ -2414,7 +2414,7 @@ class AdminServiceTest {
         // given
         Notice notice = buildNotice(NOTICE_ID, "점검 안내", noticeContentJson("9월 20일 점검이 진행됩니다."), true);
         AdminNoticeUpdateRequest request = new AdminNoticeUpdateRequest(null, contentWithDisallowedNode(), null);
-        given(noticeRepository.findById(NOTICE_ID)).willReturn(Optional.of(notice));
+        given(noticeRepository.findByIdForUpdate(NOTICE_ID)).willReturn(Optional.of(notice));
 
         // when & then
         assertThatThrownBy(() -> adminService.updateNotice(ADMIN_ID, NOTICE_ID, request))
@@ -2428,7 +2428,7 @@ class AdminServiceTest {
         // given
         Notice notice = buildNotice(NOTICE_ID, "점검 안내", noticeContentJson("9월 20일 점검이 진행됩니다."), false);
         AdminNoticeUpdateRequest request = new AdminNoticeUpdateRequest(null, null, true);
-        given(noticeRepository.findById(NOTICE_ID)).willReturn(Optional.of(notice));
+        given(noticeRepository.findByIdForUpdate(NOTICE_ID)).willReturn(Optional.of(notice));
 
         // when
         adminService.updateNotice(ADMIN_ID, NOTICE_ID, request);
@@ -2442,7 +2442,7 @@ class AdminServiceTest {
         // given
         Notice notice = buildNotice(NOTICE_ID, "점검 안내", noticeContentJson("9월 20일 점검이 진행됩니다."), true);
         AdminNoticeUpdateRequest request = new AdminNoticeUpdateRequest(null, null, false);
-        given(noticeRepository.findById(NOTICE_ID)).willReturn(Optional.of(notice));
+        given(noticeRepository.findByIdForUpdate(NOTICE_ID)).willReturn(Optional.of(notice));
 
         // when
         adminService.updateNotice(ADMIN_ID, NOTICE_ID, request);
@@ -2456,7 +2456,7 @@ class AdminServiceTest {
         // given
         Notice notice = buildNotice(NOTICE_ID, "점검 안내", noticeContentJson("9월 20일 점검이 진행됩니다."), true);
         AdminNoticeUpdateRequest request = new AdminNoticeUpdateRequest("점검 안내 (수정)", null, null);
-        given(noticeRepository.findById(NOTICE_ID)).willReturn(Optional.of(notice));
+        given(noticeRepository.findByIdForUpdate(NOTICE_ID)).willReturn(Optional.of(notice));
 
         // when
         adminService.updateNotice(ADMIN_ID, NOTICE_ID, request);
@@ -2469,7 +2469,7 @@ class AdminServiceTest {
     void should_throw_notice_not_found_when_update_target_does_not_exist() {
         // given
         AdminNoticeUpdateRequest request = new AdminNoticeUpdateRequest("제목", null, null);
-        given(noticeRepository.findById(999L)).willReturn(Optional.empty());
+        given(noticeRepository.findByIdForUpdate(999L)).willReturn(Optional.empty());
 
         // when & then
         assertThatThrownBy(() -> adminService.updateNotice(ADMIN_ID, 999L, request))
@@ -2484,7 +2484,7 @@ class AdminServiceTest {
     void should_delete_notice_when_valid_id_given() {
         // given
         Notice notice = buildNotice(NOTICE_ID, "점검 안내", noticeContentJson("9월 20일 점검이 진행됩니다."), true);
-        given(noticeRepository.findById(NOTICE_ID)).willReturn(Optional.of(notice));
+        given(noticeRepository.findByIdForUpdate(NOTICE_ID)).willReturn(Optional.of(notice));
 
         // when
         adminService.deleteNotice(NOTICE_ID);
@@ -2497,7 +2497,7 @@ class AdminServiceTest {
     @Test
     void should_throw_notice_not_found_when_delete_target_does_not_exist() {
         // given
-        given(noticeRepository.findById(999L)).willReturn(Optional.empty());
+        given(noticeRepository.findByIdForUpdate(999L)).willReturn(Optional.empty());
 
         // when & then
         assertThatThrownBy(() -> adminService.deleteNotice(999L))

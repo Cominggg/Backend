@@ -1422,7 +1422,7 @@ class PostServiceTest {
     @Test
     void should_throw_post_not_found_exception_when_updating_post_that_does_not_exist() {
         // given
-        given(postRepository.findById(POST_ID)).willReturn(Optional.empty());
+        given(postRepository.findByIdForUpdate(POST_ID)).willReturn(Optional.empty());
         PostUpdateRequest request = new PostUpdateRequest(null, null, null, null);
 
         // when & then
@@ -1435,7 +1435,7 @@ class PostServiceTest {
     void should_throw_post_forbidden_exception_when_updater_is_not_author() {
         // given
         Post post = buildPost(POST_ID, AUTHOR_ID, PostCategory.FREE, "제목", 0L);
-        given(postRepository.findById(POST_ID)).willReturn(Optional.of(post));
+        given(postRepository.findByIdForUpdate(POST_ID)).willReturn(Optional.of(post));
         PostUpdateRequest request = new PostUpdateRequest(null, null, null, null);
 
         // when & then
@@ -1448,7 +1448,7 @@ class PostServiceTest {
     void should_update_title_and_content_when_given_in_request() {
         // given
         Post post = buildPost(POST_ID, AUTHOR_ID, PostCategory.FREE, "기존 제목", 0L);
-        given(postRepository.findById(POST_ID)).willReturn(Optional.of(post));
+        given(postRepository.findByIdForUpdate(POST_ID)).willReturn(Optional.of(post));
         PostUpdateRequest request = new PostUpdateRequest(null, "새 제목", sampleContent(), null);
 
         // when
@@ -1464,7 +1464,7 @@ class PostServiceTest {
     void should_keep_existing_title_and_content_when_null_in_request() {
         // given
         Post post = buildPost(POST_ID, AUTHOR_ID, PostCategory.FREE, "기존 제목", 0L);
-        given(postRepository.findById(POST_ID)).willReturn(Optional.of(post));
+        given(postRepository.findByIdForUpdate(POST_ID)).willReturn(Optional.of(post));
         PostUpdateRequest request = new PostUpdateRequest(null, null, null, null);
 
         // when
@@ -1479,7 +1479,7 @@ class PostServiceTest {
     void should_sync_content_images_with_post_when_content_given_on_update() {
         // given
         Post post = buildPost(POST_ID, AUTHOR_ID, PostCategory.FREE, "제목", 0L);
-        given(postRepository.findById(POST_ID)).willReturn(Optional.of(post));
+        given(postRepository.findByIdForUpdate(POST_ID)).willReturn(Optional.of(post));
         AttachmentPlan plan = imagePlan();
         given(imageUploadAttachmentService.plan(eq(ImageUploadTargetType.POST), eq(POST_ID), eq(List.of(IMAGE_URL)),
                 eq(UploadPurpose.POST), eq(AUTHOR_ID), any())).willReturn(plan);
@@ -1496,7 +1496,7 @@ class PostServiceTest {
     void should_not_touch_images_when_content_is_null_on_update() {
         // given
         Post post = buildPost(POST_ID, AUTHOR_ID, PostCategory.FREE, "제목", 0L);
-        given(postRepository.findById(POST_ID)).willReturn(Optional.of(post));
+        given(postRepository.findByIdForUpdate(POST_ID)).willReturn(Optional.of(post));
         PostUpdateRequest request = new PostUpdateRequest(null, "새 제목", null, null);
 
         // when
@@ -1510,7 +1510,7 @@ class PostServiceTest {
     void should_not_replace_entity_tags_when_content_is_null_on_update() {
         // given
         Post post = buildPost(POST_ID, AUTHOR_ID, PostCategory.FREE, "제목", 0L);
-        given(postRepository.findById(POST_ID)).willReturn(Optional.of(post));
+        given(postRepository.findByIdForUpdate(POST_ID)).willReturn(Optional.of(post));
         PostUpdateRequest request = new PostUpdateRequest(null, "새 제목", null, null);
 
         // when
@@ -1525,7 +1525,7 @@ class PostServiceTest {
     void should_replace_entity_tags_with_mention_cards_when_content_given_on_update() {
         // given
         Post post = buildPost(POST_ID, AUTHOR_ID, PostCategory.REVIEW, "제목", 0L);
-        given(postRepository.findById(POST_ID)).willReturn(Optional.of(post));
+        given(postRepository.findByIdForUpdate(POST_ID)).willReturn(Optional.of(post));
         Map<String, Object> content = contentWithCards(card(EntityType.ARTIST, 1L), card(EntityType.CONCERT, 2L));
         PostUpdateRequest request = new PostUpdateRequest(null, null, content, null);
 
@@ -1541,7 +1541,7 @@ class PostServiceTest {
     void should_update_category_when_review_category_given_without_entity_tags() {
         // given
         Post post = buildPost(POST_ID, AUTHOR_ID, PostCategory.FREE, "제목", 0L);
-        given(postRepository.findById(POST_ID)).willReturn(Optional.of(post));
+        given(postRepository.findByIdForUpdate(POST_ID)).willReturn(Optional.of(post));
         PostUpdateRequest request = new PostUpdateRequest(PostCategory.REVIEW, null, null, null);
 
         // when
@@ -1555,7 +1555,7 @@ class PostServiceTest {
     void should_update_content_when_content_text_length_is_exactly_max_length() {
         // given
         Post post = buildPost(POST_ID, AUTHOR_ID, PostCategory.FREE, "기존 제목", 0L);
-        given(postRepository.findById(POST_ID)).willReturn(Optional.of(post));
+        given(postRepository.findByIdForUpdate(POST_ID)).willReturn(Optional.of(post));
         PostUpdateRequest request = new PostUpdateRequest(null, null, contentWithLength(10000), null);
 
         // when
@@ -1569,7 +1569,7 @@ class PostServiceTest {
     void should_throw_content_too_long_exception_and_keep_existing_fields_when_content_text_length_exceeds_max_length_on_update() {
         // given
         Post post = buildPost(POST_ID, AUTHOR_ID, PostCategory.FREE, "기존 제목", 0L);
-        given(postRepository.findById(POST_ID)).willReturn(Optional.of(post));
+        given(postRepository.findByIdForUpdate(POST_ID)).willReturn(Optional.of(post));
         PostUpdateRequest request = new PostUpdateRequest(null, "새 제목", contentWithLength(10001), null);
 
         // when & then
@@ -1585,7 +1585,7 @@ class PostServiceTest {
     void should_throw_concert_tag_hidden_exception_and_not_replace_tags_when_newly_added_concert_is_hidden() {
         // given
         Post post = buildPost(POST_ID, AUTHOR_ID, PostCategory.REVIEW, "제목", 0L);
-        given(postRepository.findById(POST_ID)).willReturn(Optional.of(post));
+        given(postRepository.findByIdForUpdate(POST_ID)).willReturn(Optional.of(post));
         given(postEntityTagRepository.findByPostId(POST_ID)).willReturn(List.of(buildConcertTag(100L)));
         given(entityLookupService.hasHiddenConcert(Set.of(200L))).willReturn(true);
         Map<String, Object> content = contentWithCards(card(EntityType.CONCERT, 100L), card(EntityType.CONCERT, 200L));
@@ -1603,7 +1603,7 @@ class PostServiceTest {
     void should_replace_tags_and_check_hidden_concerts_with_empty_set_when_already_stored_hidden_concert_tag_resent() {
         // given: 100은 저장 이후 숨김 처리된 공연이지만 이미 저장된 태그라 본문에 다시 와도 검사 대상이 아니다
         Post post = buildPost(POST_ID, AUTHOR_ID, PostCategory.REVIEW, "제목", 0L);
-        given(postRepository.findById(POST_ID)).willReturn(Optional.of(post));
+        given(postRepository.findByIdForUpdate(POST_ID)).willReturn(Optional.of(post));
         given(postEntityTagRepository.findByPostId(POST_ID)).willReturn(List.of(buildConcertTag(100L)));
         PostUpdateRequest request = new PostUpdateRequest(null, null,
                 contentWithCards(card(EntityType.CONCERT, 100L)), null);
@@ -1621,7 +1621,7 @@ class PostServiceTest {
     void should_validate_only_newly_added_concert_when_stored_hidden_concert_tag_resent_with_new_one() {
         // given
         Post post = buildPost(POST_ID, AUTHOR_ID, PostCategory.REVIEW, "제목", 0L);
-        given(postRepository.findById(POST_ID)).willReturn(Optional.of(post));
+        given(postRepository.findByIdForUpdate(POST_ID)).willReturn(Optional.of(post));
         given(postEntityTagRepository.findByPostId(POST_ID)).willReturn(List.of(buildConcertTag(100L)));
         given(entityLookupService.hasHiddenConcert(Set.of(200L))).willReturn(false);
         Map<String, Object> content = contentWithCards(card(EntityType.CONCERT, 100L), card(EntityType.CONCERT, 200L));
@@ -1640,7 +1640,7 @@ class PostServiceTest {
     void should_not_validate_concert_tags_when_content_is_null_on_update() {
         // given
         Post post = buildPost(POST_ID, AUTHOR_ID, PostCategory.REVIEW, "제목", 0L);
-        given(postRepository.findById(POST_ID)).willReturn(Optional.of(post));
+        given(postRepository.findByIdForUpdate(POST_ID)).willReturn(Optional.of(post));
         PostUpdateRequest request = new PostUpdateRequest(null, "새 제목", null, null);
 
         // when
@@ -1655,7 +1655,7 @@ class PostServiceTest {
     void should_change_cover_concert_when_cover_is_in_content_cards_on_update() {
         // given: 200은 본문 카드로 새로 추가한 공개 공연
         Post post = buildPostWithCover(null);
-        given(postRepository.findById(POST_ID)).willReturn(Optional.of(post));
+        given(postRepository.findByIdForUpdate(POST_ID)).willReturn(Optional.of(post));
         given(postEntityTagRepository.findByPostId(POST_ID)).willReturn(List.of(buildConcertTag(100L)));
         given(entityLookupService.hasHiddenConcert(Set.of(200L))).willReturn(false);
         Map<String, Object> content = contentWithCards(card(EntityType.CONCERT, 100L), card(EntityType.CONCERT, 200L));
@@ -1673,7 +1673,7 @@ class PostServiceTest {
     void should_change_cover_concert_when_cover_is_in_stored_tags_and_content_is_null_on_update() {
         // given
         Post post = buildPostWithCover(null);
-        given(postRepository.findById(POST_ID)).willReturn(Optional.of(post));
+        given(postRepository.findByIdForUpdate(POST_ID)).willReturn(Optional.of(post));
         given(postEntityTagRepository.findByPostId(POST_ID)).willReturn(List.of(buildConcertTag(100L)));
         given(entityLookupService.hasHiddenConcert(Set.of(100L))).willReturn(false);
         PostUpdateRequest request = new PostUpdateRequest(null, null, null, 100L);
@@ -1690,7 +1690,7 @@ class PostServiceTest {
     void should_throw_cover_concert_not_tagged_exception_and_not_replace_tags_when_cover_not_in_content_cards_on_update() {
         // given: 200은 저장된 태그에도 본문 카드에도 없다
         Post post = buildPostWithCover(100L);
-        given(postRepository.findById(POST_ID)).willReturn(Optional.of(post));
+        given(postRepository.findByIdForUpdate(POST_ID)).willReturn(Optional.of(post));
         given(postEntityTagRepository.findByPostId(POST_ID)).willReturn(List.of(buildConcertTag(100L)));
         PostUpdateRequest request = new PostUpdateRequest(null, null,
                 contentWithCards(card(EntityType.CONCERT, 100L)), 200L);
@@ -1708,7 +1708,7 @@ class PostServiceTest {
     void should_throw_cover_concert_not_tagged_exception_when_cover_not_in_stored_tags_and_content_is_null_on_update() {
         // given
         Post post = buildPostWithCover(100L);
-        given(postRepository.findById(POST_ID)).willReturn(Optional.of(post));
+        given(postRepository.findByIdForUpdate(POST_ID)).willReturn(Optional.of(post));
         given(postEntityTagRepository.findByPostId(POST_ID)).willReturn(List.of(buildConcertTag(100L)));
         PostUpdateRequest request = new PostUpdateRequest(null, null, null, 200L);
 
@@ -1723,7 +1723,7 @@ class PostServiceTest {
     void should_throw_concert_tag_hidden_exception_when_stored_hidden_concert_given_as_cover_on_update() {
         // given: 100은 저장된 태그지만 저장 이후 숨김 처리된 공연
         Post post = buildPostWithCover(null);
-        given(postRepository.findById(POST_ID)).willReturn(Optional.of(post));
+        given(postRepository.findByIdForUpdate(POST_ID)).willReturn(Optional.of(post));
         given(postEntityTagRepository.findByPostId(POST_ID)).willReturn(List.of(buildConcertTag(100L)));
         given(entityLookupService.hasHiddenConcert(Set.of(100L))).willReturn(true);
         PostUpdateRequest request = new PostUpdateRequest(null, null,
@@ -1742,7 +1742,7 @@ class PostServiceTest {
     void should_throw_concert_tag_hidden_exception_first_when_newly_added_hidden_concert_and_untagged_cover_given_on_update() {
         // given: 200은 본문 카드로 새로 추가한 숨김 공연, 대표 공연 300은 본문 카드에 없다
         Post post = buildPostWithCover(null);
-        given(postRepository.findById(POST_ID)).willReturn(Optional.of(post));
+        given(postRepository.findByIdForUpdate(POST_ID)).willReturn(Optional.of(post));
         given(postEntityTagRepository.findByPostId(POST_ID)).willReturn(List.of(buildConcertTag(100L)));
         given(entityLookupService.hasHiddenConcert(Set.of(200L))).willReturn(true);
         Map<String, Object> content = contentWithCards(card(EntityType.CONCERT, 100L), card(EntityType.CONCERT, 200L));
@@ -1760,7 +1760,7 @@ class PostServiceTest {
     void should_clear_cover_concert_when_cover_not_given_and_card_removed_from_content_on_update() {
         // given: 본문 수정으로 기존 대표 100의 카드를 빼고 200 카드만 남긴다
         Post post = buildPostWithCover(100L);
-        given(postRepository.findById(POST_ID)).willReturn(Optional.of(post));
+        given(postRepository.findByIdForUpdate(POST_ID)).willReturn(Optional.of(post));
         given(postEntityTagRepository.findByPostId(POST_ID)).willReturn(List.of(buildConcertTag(100L)));
         given(entityLookupService.hasHiddenConcert(Set.of(200L))).willReturn(false);
         PostUpdateRequest request = new PostUpdateRequest(null, null,
@@ -1777,7 +1777,7 @@ class PostServiceTest {
     void should_keep_cover_concert_when_cover_not_given_and_card_still_in_content_on_update() {
         // given
         Post post = buildPostWithCover(100L);
-        given(postRepository.findById(POST_ID)).willReturn(Optional.of(post));
+        given(postRepository.findByIdForUpdate(POST_ID)).willReturn(Optional.of(post));
         given(postEntityTagRepository.findByPostId(POST_ID)).willReturn(List.of(buildConcertTag(100L)));
         Map<String, Object> content = contentWithCards(card(EntityType.CONCERT, 100L), card(EntityType.ARTIST, 1L));
         PostUpdateRequest request = new PostUpdateRequest(null, null, content, null);
@@ -1793,7 +1793,7 @@ class PostServiceTest {
     void should_keep_cover_concert_without_querying_tags_when_cover_and_content_are_null_on_update() {
         // given
         Post post = buildPostWithCover(100L);
-        given(postRepository.findById(POST_ID)).willReturn(Optional.of(post));
+        given(postRepository.findByIdForUpdate(POST_ID)).willReturn(Optional.of(post));
         PostUpdateRequest request = new PostUpdateRequest(null, "새 제목", null, null);
 
         // when
@@ -1808,7 +1808,7 @@ class PostServiceTest {
     void should_delete_then_save_entity_tags_in_card_order_when_content_given_on_update() {
         // given
         Post post = buildPost(POST_ID, AUTHOR_ID, PostCategory.REVIEW, "제목", 0L);
-        given(postRepository.findById(POST_ID)).willReturn(Optional.of(post));
+        given(postRepository.findByIdForUpdate(POST_ID)).willReturn(Optional.of(post));
         Map<String, Object> content = contentWithCards(card(EntityType.ARTIST, 1L), card(EntityType.CONCERT, 100L));
         PostUpdateRequest request = new PostUpdateRequest(null, null, content, null);
 
@@ -1829,7 +1829,7 @@ class PostServiceTest {
     void should_update_content_without_disallowed_attrs_when_content_has_paragraph_text_align_on_update() {
         // given
         Post post = buildPost(POST_ID, AUTHOR_ID, PostCategory.FREE, "제목", 0L);
-        given(postRepository.findById(POST_ID)).willReturn(Optional.of(post));
+        given(postRepository.findByIdForUpdate(POST_ID)).willReturn(Optional.of(post));
         Map<String, Object> content = Map.of("type", "doc", "content", List.of(
                 Map.of("type", "paragraph", "attrs", Map.of("textAlign", "center"), "content", List.of(
                         Map.of("type", "text", "text", "안녕하세요")
@@ -1849,7 +1849,7 @@ class PostServiceTest {
     void should_throw_content_invalid_format_exception_and_keep_post_and_tags_when_content_has_disallowed_node_on_update() {
         // given
         Post post = buildPost(POST_ID, AUTHOR_ID, PostCategory.FREE, "기존 제목", 0L);
-        given(postRepository.findById(POST_ID)).willReturn(Optional.of(post));
+        given(postRepository.findByIdForUpdate(POST_ID)).willReturn(Optional.of(post));
         PostUpdateRequest request = new PostUpdateRequest(null, "새 제목", contentWithDisallowedNode(), null);
 
         // when & then
@@ -1869,7 +1869,7 @@ class PostServiceTest {
     @Test
     void should_throw_post_not_found_exception_when_deleting_post_that_does_not_exist() {
         // given
-        given(postRepository.findById(POST_ID)).willReturn(Optional.empty());
+        given(postRepository.findByIdForUpdate(POST_ID)).willReturn(Optional.empty());
 
         // when & then
         assertThatThrownBy(() -> postService.delete(AUTHOR_ID, POST_ID))
@@ -1881,7 +1881,7 @@ class PostServiceTest {
     void should_throw_post_forbidden_exception_when_deleter_is_not_author() {
         // given
         Post post = buildPost(POST_ID, AUTHOR_ID, PostCategory.FREE, "제목", 0L);
-        given(postRepository.findById(POST_ID)).willReturn(Optional.of(post));
+        given(postRepository.findByIdForUpdate(POST_ID)).willReturn(Optional.of(post));
 
         // when & then
         assertThatThrownBy(() -> postService.delete(OTHER_USER_ID, POST_ID))
@@ -1893,7 +1893,7 @@ class PostServiceTest {
     void should_delete_post_and_entity_tags_when_author_deletes() {
         // given
         Post post = buildPost(POST_ID, AUTHOR_ID, PostCategory.FREE, "제목", 0L);
-        given(postRepository.findById(POST_ID)).willReturn(Optional.of(post));
+        given(postRepository.findByIdForUpdate(POST_ID)).willReturn(Optional.of(post));
 
         // when
         postService.delete(AUTHOR_ID, POST_ID);
@@ -1908,7 +1908,7 @@ class PostServiceTest {
     void should_release_post_images_when_author_deletes_post() {
         // given
         Post post = buildPost(POST_ID, AUTHOR_ID, PostCategory.FREE, "제목", 0L);
-        given(postRepository.findById(POST_ID)).willReturn(Optional.of(post));
+        given(postRepository.findByIdForUpdate(POST_ID)).willReturn(Optional.of(post));
 
         // when
         postService.delete(AUTHOR_ID, POST_ID);
@@ -1921,7 +1921,7 @@ class PostServiceTest {
     void should_delete_comments_comment_likes_and_recommends_when_author_deletes_post() {
         // given
         Post post = buildPost(POST_ID, AUTHOR_ID, PostCategory.FREE, "제목", 0L);
-        given(postRepository.findById(POST_ID)).willReturn(Optional.of(post));
+        given(postRepository.findByIdForUpdate(POST_ID)).willReturn(Optional.of(post));
 
         // when
         postService.delete(AUTHOR_ID, POST_ID);
@@ -1939,7 +1939,7 @@ class PostServiceTest {
     @Test
     void should_throw_post_not_found_exception_when_admin_deleting_post_that_does_not_exist() {
         // given
-        given(postRepository.findById(POST_ID)).willReturn(Optional.empty());
+        given(postRepository.findByIdForUpdate(POST_ID)).willReturn(Optional.empty());
 
         // when & then
         assertThatThrownBy(() -> postService.adminDelete(POST_ID))
@@ -1951,7 +1951,7 @@ class PostServiceTest {
     void should_delete_post_and_dependents_when_admin_deletes_post_authored_by_another_user() {
         // given
         Post post = buildPost(POST_ID, AUTHOR_ID, PostCategory.FREE, "제목", 0L);
-        given(postRepository.findById(POST_ID)).willReturn(Optional.of(post));
+        given(postRepository.findByIdForUpdate(POST_ID)).willReturn(Optional.of(post));
 
         // when
         postService.adminDelete(POST_ID);

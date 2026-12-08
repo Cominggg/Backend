@@ -294,11 +294,12 @@ public class PostService {
      * coverConcertId가 주어지면 최종 태그(본문에서 뽑은 태그, content가 없으면 저장된 태그)의 공개 공연이어야 한다.
      * 주어지지 않으면 기존 대표를 유지하되, content 수정으로 대표 공연 카드가 빠지면 비운다.
      * content가 주어지면 새로 넣은 사진을 이 글에 연결하고, 본문에서 빠진 기존 사진은 커밋 직후 삭제한다.
+     * 사진 연결 계획과 반영 사이에 같은 글의 다른 수정·삭제가 끼지 않도록 게시글 행을 잠근다.
      */
     @Transactional
     public void update(Long userId, Long id, PostUpdateRequest request) {
         userStatusValidator.validateWritable(userId);
-        Post post = postRepository.findById(id).orElseThrow(PostNotFoundException::new);
+        Post post = postRepository.findByIdForUpdate(id).orElseThrow(PostNotFoundException::new);
         if (!post.isAuthoredBy(userId)) {
             throw new PostForbiddenException();
         }
@@ -336,7 +337,7 @@ public class PostService {
     @Transactional
     public void delete(Long userId, Long id) {
         userStatusValidator.validateWritable(userId);
-        Post post = postRepository.findById(id).orElseThrow(PostNotFoundException::new);
+        Post post = postRepository.findByIdForUpdate(id).orElseThrow(PostNotFoundException::new);
         if (!post.isAuthoredBy(userId)) {
             throw new PostForbiddenException();
         }
@@ -348,7 +349,7 @@ public class PostService {
      */
     @Transactional
     public void adminDelete(Long id) {
-        Post post = postRepository.findById(id).orElseThrow(PostNotFoundException::new);
+        Post post = postRepository.findByIdForUpdate(id).orElseThrow(PostNotFoundException::new);
         deletePostAndDependents(post);
     }
 

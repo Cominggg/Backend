@@ -325,12 +325,12 @@ public class AdminService {
     /**
      * 공지사항을 수정한다. title·content·active 중 null인 항목은 변경하지 않는다.
      * content가 주어지면 작성과 같은 방식으로 검증한다. 이미 이 공지에 연결된 사진은 올린 관리자와 관계없이 통과하고,
-     * 새로 넣은 사진은 이 공지에 연결하며, 본문에서 빠진 사진은 커밋 직후 삭제한다.
+     * 새로 넣은 사진은 이 공지에 연결하며, 본문에서 빠진 사진은 커밋 직후 삭제한다. 동시 수정·삭제와 겹치지 않도록 행을 잠근다.
      * 존재하지 않는 ID이면 NoticeNotFoundException을 던진다.
      */
     @Transactional
     public void updateNotice(Long adminId, Long id, AdminNoticeUpdateRequest request) {
-        Notice notice = noticeRepository.findById(id).orElseThrow(NoticeNotFoundException::new);
+        Notice notice = noticeRepository.findByIdForUpdate(id).orElseThrow(NoticeNotFoundException::new);
         String contentJson = null;
         if (request.content() != null) {
             SanitizedContent content = TiptapContentCodec.sanitize(request.content());
@@ -352,7 +352,7 @@ public class AdminService {
      */
     @Transactional
     public void deleteNotice(Long id) {
-        Notice notice = noticeRepository.findById(id).orElseThrow(NoticeNotFoundException::new);
+        Notice notice = noticeRepository.findByIdForUpdate(id).orElseThrow(NoticeNotFoundException::new);
         imageUploadAttachmentService.releaseAll(ImageUploadTargetType.NOTICE, id);
         noticeRepository.delete(notice);
     }

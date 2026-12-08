@@ -517,4 +517,27 @@ class PostRepositoryTest {
         assertThat(findCommentCount(postWithComments.getId())).isEqualTo(3L);
         assertThat(findCommentCount(postWithoutComments.getId())).isZero();
     }
+
+    @Test
+    void should_return_post_when_find_by_id_for_update_with_saved_id() {
+        // given
+        Post post = postRepository.save(buildPost("잠금 글", "내용"));
+        entityManager.flush();
+        entityManager.clear();
+
+        // when
+        Optional<Post> result = postRepository.findByIdForUpdate(post.getId());
+
+        // then
+        assertThat(result).get().extracting(Post::getId).isEqualTo(post.getId());
+    }
+
+    @Test
+    void should_return_empty_when_find_post_by_id_for_update_with_unknown_id() {
+        // when
+        Optional<Post> result = postRepository.findByIdForUpdate(Long.MAX_VALUE);
+
+        // then
+        assertThat(result).isEmpty();
+    }
 }
