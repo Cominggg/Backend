@@ -13,6 +13,8 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * 회원 프로필 사진을 바꾸고 지운다. 본인 변경·삭제, 관리자 삭제, 탈퇴가 같은 로직을 쓴다.
  * 이전 사진은 커밋 직후 R2 객체와 업로드 기록을 지운다 (image-policy.md "파기").
+ * 호출하는 쪽은 회원 행을 잠근 채(UserRepository.findByIdForUpdate) 넘겨야 한다. 탈퇴·관리자 삭제·동시 변경이
+ * 겹치면 한쪽이 연결하는 사이 다른 쪽이 해제할 사진을 못 봐 파기가 빠질 수 있다.
  */
 @Service
 @RequiredArgsConstructor

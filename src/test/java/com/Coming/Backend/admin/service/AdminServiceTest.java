@@ -2920,7 +2920,7 @@ class AdminServiceTest {
         // given
         User user = User.builder().id(USER_ID).role(UserRole.USER).status(UserStatus.SUSPENDED)
                 .provider("google").providerId("google-1").build();
-        given(userRepository.findById(USER_ID)).willReturn(Optional.of(user));
+        given(userRepository.findByIdForUpdate(USER_ID)).willReturn(Optional.of(user));
 
         // when
         adminService.deleteUserProfileImage(USER_ID);
@@ -2934,7 +2934,7 @@ class AdminServiceTest {
         // given
         User user = User.builder().id(USER_ID).role(UserRole.USER).status(UserStatus.INACTIVE)
                 .provider("google").providerId("withdrawn:10").build();
-        given(userRepository.findById(USER_ID)).willReturn(Optional.of(user));
+        given(userRepository.findByIdForUpdate(USER_ID)).willReturn(Optional.of(user));
 
         // when & then
         assertThatThrownBy(() -> adminService.deleteUserProfileImage(USER_ID))

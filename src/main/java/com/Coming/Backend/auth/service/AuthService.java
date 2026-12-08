@@ -288,8 +288,9 @@ public class AuthService {
      */
     @Transactional
     public MeResponse updateProfileImage(Long userId, String imageUrl) {
+        User user = findActiveUserForUpdate(userId);
+        // 잠근 회원 행을 같은 영속성 컨텍스트에서 다시 읽으므로 추가 조회 없이 정지 여부를 본다
         userStatusValidator.validateWritable(userId);
-        User user = findActiveUser(userId);
         profileImageService.change(user, imageUrl);
         return toMeResponse(user);
     }
@@ -301,13 +302,16 @@ public class AuthService {
      */
     @Transactional
     public MeResponse deleteProfileImage(Long userId) {
-        User user = findActiveUser(userId);
+        User user = findActiveUserForUpdate(userId);
         profileImageService.remove(user);
         return toMeResponse(user);
     }
 
-    private User findActiveUser(Long userId) {
-        return userRepository.findById(userId)
+    /**
+     * 탈퇴·관리자 삭제·다른 프로필 변경과 겹치지 않도록 탈퇴와 같은 회원 행 잠금으로 읽는다.
+     */
+    private User findActiveUserForUpdate(Long userId) {
+        return userRepository.findByIdForUpdate(userId)
                 .filter(user -> user.getStatus() != UserStatus.INACTIVE)
                 .orElseThrow(UserNotFoundException::new);
     }

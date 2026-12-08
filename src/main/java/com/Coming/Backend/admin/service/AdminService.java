@@ -468,7 +468,8 @@ public class AdminService {
      */
     @Transactional
     public void deleteUserProfileImage(Long userId) {
-        User user = userRepository.findById(userId)
+        // 본인 변경·탈퇴와 겹치지 않도록 회원 행을 잠근다
+        User user = userRepository.findByIdForUpdate(userId)
                 .filter(found -> found.getStatus() != UserStatus.INACTIVE)
                 .orElseThrow(UserNotFoundException::new);
         profileImageService.remove(user);

@@ -556,7 +556,7 @@ class AuthServiceTest {
         // given
         String url = "https://img.comingg.com/profiles/2026/12/a.webp";
         User user = buildUser();
-        given(userRepository.findById(USER_ID)).willReturn(Optional.of(user));
+        given(userRepository.findByIdForUpdate(USER_ID)).willReturn(Optional.of(user));
         willAnswer(invocation -> {
             user.changeProfileImage(url);
             return null;
@@ -573,6 +573,7 @@ class AuthServiceTest {
     @Test
     void should_throw_user_suspended_and_not_change_when_suspended_user_updates_profile_image() {
         // given
+        given(userRepository.findByIdForUpdate(USER_ID)).willReturn(Optional.of(buildUser()));
         willThrow(new UserSuspendedException(null, null)).given(userStatusValidator).validateWritable(USER_ID);
 
         // when & then
@@ -585,7 +586,7 @@ class AuthServiceTest {
     void should_remove_profile_image_without_writable_check_when_user_deletes() {
         // given
         User user = buildUser();
-        given(userRepository.findById(USER_ID)).willReturn(Optional.of(user));
+        given(userRepository.findByIdForUpdate(USER_ID)).willReturn(Optional.of(user));
 
         // when
         MeResponse response = authService.deleteProfileImage(USER_ID);
@@ -601,7 +602,7 @@ class AuthServiceTest {
         // given
         User user = User.builder().id(USER_ID).role(UserRole.USER).status(UserStatus.INACTIVE)
                 .provider("google").providerId("withdrawn:1").build();
-        given(userRepository.findById(USER_ID)).willReturn(Optional.of(user));
+        given(userRepository.findByIdForUpdate(USER_ID)).willReturn(Optional.of(user));
 
         // when & then
         assertThatThrownBy(() -> authService.deleteProfileImage(USER_ID))
