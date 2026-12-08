@@ -18,12 +18,14 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
-@ExtendWith(MockitoExtension.class)
+@ExtendWith({MockitoExtension.class, OutputCaptureExtension.class})
 class ImageUploadReleasedListenerTest {
 
     @InjectMocks
@@ -59,6 +61,18 @@ class ImageUploadReleasedListenerTest {
         assertThatCode(() -> imageUploadReleasedListener.onUnrecordedReleased(
                 new UnrecordedImageReleasedEvent("concerts/posters/data/7/a.jpg")))
                 .doesNotThrowAnyException();
+    }
+
+    @Test
+    void should_log_error_with_object_key_when_unrecorded_object_deletion_fails(CapturedOutput output) {
+        // given
+        willThrow(new RuntimeException("R2 unavailable")).given(imageStorage).delete("concerts/posters/data/7/a.jpg");
+
+        // when
+        imageUploadReleasedListener.onUnrecordedReleased(new UnrecordedImageReleasedEvent("concerts/posters/data/7/a.jpg"));
+
+        // then
+        assertThat(output.getOut()).contains("ERROR").contains("concerts/posters/data/7/a.jpg");
     }
 
     @Test
