@@ -12,6 +12,7 @@ import com.Coming.Backend.upload.entity.ImageUploadTargetType;
 import com.Coming.Backend.upload.entity.UploadPurpose;
 import com.Coming.Backend.upload.repository.ImageUploadRepository;
 import com.Coming.Backend.upload.storage.ImageStorage;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -20,10 +21,12 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -45,6 +48,9 @@ class ImageUploadAttachmentIntegrationTest {
 
     @Autowired
     private TransactionTemplate transactionTemplate;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     @MockitoBean
     private ImageStorage imageStorage;
@@ -113,6 +119,49 @@ class ImageUploadAttachmentIntegrationTest {
         // then
         verify(imageStorage).delete(objectKey);
         assertThat(imageUploadRepository.findById(upload.getId())).isEmpty();
+    }
+
+    @Test
+    void should_not_mark_deleting_when_expired_upload_attached_while_cleanup_waits_for_row_lock() throws Exception {
+        // given: 24시간이 지난 COMPLETED 업로드
+        ImageUpload upload = saveCompleted();
+        jdbcTemplate.update("UPDATE image_upload SET created_at = ? WHERE id = ?",
+                LocalDateTime.now().minusHours(25), upload.getId());
+        CountDownLatch attached = new CountDownLatch(1);
+        CountDownLatch commitAttach = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+
+        // when: 연결 트랜잭션이 행을 잠근 채 커밋을 미루는 동안 정리 배치가 같은 행을 고른다
+        Future<?> attach = executor.submit(() -> transactionTemplate.executeWithoutResult(status -> {
+            imageUploadRepository.markAttached(upload.getId(), ImageUploadTargetType.POST, FIRST_POST_ID,
+                    LocalDateTime.now());
+            attached.countDown();
+            await(commitAttach);
+        }));
+        attached.await(5, TimeUnit.SECONDS);
+        // 정리 쿼리는 공용 로컬 DB의 다른 만료 업로드도 고르므로 결과만 읽고 되돌린다
+        Future<String> cleanupView = executor.submit(() -> transactionTemplate.execute(status -> {
+            imageUploadRepository.markExpiredAsDeleting(LocalDateTime.now().minusHours(24), 500);
+            String statusInCleanup = jdbcTemplate.queryForObject(
+                    "SELECT status FROM image_upload WHERE id = ?", String.class, upload.getId());
+            status.setRollbackOnly();
+            return statusInCleanup;
+        }));
+        Thread.sleep(500);
+        commitAttach.countDown();
+
+        // then
+        attach.get(10, TimeUnit.SECONDS);
+        assertThat(cleanupView.get(10, TimeUnit.SECONDS)).isEqualTo("ATTACHED");
+        executor.shutdown();
+    }
+
+    private static void await(CountDownLatch latch) {
+        try {
+            latch.await(10, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     private Callable<Boolean> attachAfter(CountDownLatch start, Long postId) {

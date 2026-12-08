@@ -70,12 +70,14 @@ public interface ImageUploadRepository extends JpaRepository<ImageUpload, Long> 
 
     /**
      * 생성 후 cutoff가 지난 PENDING·COMPLETED 업로드를 최대 limit건 DELETING으로 바꾼다.
+     * 바깥 WHERE에도 상태 조건을 둔다. 하위 쿼리가 고른 뒤 다른 트랜잭션이 그 행을 ATTACHED로 바꾸고 커밋하면,
+     * PostgreSQL은 잠금을 기다린 UPDATE의 바깥 조건만 새 행 버전으로 다시 확인하므로 연결된 사진이 DELETING으로 덮이지 않는다.
      *
      * @return 바뀐 행 수
      */
     @Transactional
     @Modifying
-    @Query(value = "UPDATE image_upload SET status = 'DELETING' WHERE id IN ("
+    @Query(value = "UPDATE image_upload SET status = 'DELETING' WHERE status IN ('PENDING', 'COMPLETED') AND id IN ("
             + "SELECT id FROM image_upload WHERE status IN ('PENDING', 'COMPLETED') AND created_at <= :cutoff "
             + "ORDER BY id LIMIT :limit)", nativeQuery = true)
     int markExpiredAsDeleting(@Param("cutoff") LocalDateTime cutoff, @Param("limit") int limit);
