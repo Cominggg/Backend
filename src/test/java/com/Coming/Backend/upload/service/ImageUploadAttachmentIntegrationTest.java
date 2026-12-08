@@ -23,6 +23,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -54,6 +55,15 @@ class ImageUploadAttachmentIntegrationTest {
 
     @MockitoBean
     private ImageStorage imageStorage;
+
+    // 회원 사진 공개 시각(2027-01-09) 전에도 연결 경로를 시험하려고 열린 상태로 둔다
+    @MockitoBean
+    private UserUploadOpenPolicy userUploadOpenPolicy;
+
+    @BeforeEach
+    void openMemberUpload() {
+        given(userUploadOpenPolicy.isOpen()).willReturn(true);
+    }
 
     private final String objectKey = "posts/2026/12/" + UUID.randomUUID() + ".webp";
     private final String url = "https://img.test/" + objectKey;

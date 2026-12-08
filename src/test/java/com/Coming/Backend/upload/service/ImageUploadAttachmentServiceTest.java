@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -22,6 +23,7 @@ import com.Coming.Backend.upload.service.ImageUploadAttachmentService.Attachment
 import com.Coming.Backend.upload.storage.ImageStorage;
 import java.util.List;
 import java.util.Optional;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -53,6 +55,14 @@ class ImageUploadAttachmentServiceTest {
 
     @Mock
     private ApplicationEventPublisher eventPublisher;
+
+    @Mock
+    private UserUploadOpenPolicy userUploadOpenPolicy;
+
+    @BeforeEach
+    void setUp() {
+        lenient().when(userUploadOpenPolicy.isOpen()).thenReturn(true);
+    }
 
     // -------------------------------------------------------------------------
     // plan
@@ -158,6 +168,52 @@ class ImageUploadAttachmentServiceTest {
 
         // when & then
         assertThatThrownBy(() -> planNew(UploadPurpose.POST, USER_ID)).isInstanceOf(InvalidInputException.class);
+    }
+
+    @Test
+    void should_throw_when_member_photo_newly_attached_before_open_time() {
+        // given
+        stubKey(NEW_KEY);
+        given(imageUploadRepository.findByObjectKey(NEW_KEY))
+                .willReturn(Optional.of(upload(1L, NEW_KEY, USER_ID, ImageUploadStatus.COMPLETED)));
+        given(userUploadOpenPolicy.isOpen()).willReturn(false);
+
+        // when & then
+        assertThatThrownBy(() -> planNew(UploadPurpose.POST, USER_ID)).isInstanceOf(InvalidInputException.class);
+    }
+
+    @Test
+    void should_keep_attached_member_photo_when_content_saved_before_open_time() {
+        // given
+        stubKey(KEPT_KEY);
+        given(imageUploadRepository.findByTargetTypeAndTargetIdAndStatus(TARGET, POST_ID, ImageUploadStatus.ATTACHED))
+                .willReturn(List.of(upload(2L, KEPT_KEY, USER_ID, ImageUploadStatus.ATTACHED)));
+        lenient().when(userUploadOpenPolicy.isOpen()).thenReturn(false);
+
+        // when
+        AttachmentPlan plan = imageUploadAttachmentService.plan(TARGET, POST_ID, List.of(BASE_URL + KEPT_KEY),
+                UploadPurpose.POST, USER_ID, InvalidInputException::new);
+
+        // then
+        assertThat(plan.newUploadIds()).isEmpty();
+        assertThat(plan.releasedUploadIds()).isEmpty();
+    }
+
+    @Test
+    void should_attach_admin_photo_when_member_photo_not_open_yet() {
+        // given
+        stubKey(NEW_KEY);
+        given(imageUploadRepository.findByObjectKey(NEW_KEY)).willReturn(Optional.of(ImageUpload.builder()
+                .id(1L).userId(USER_ID).purpose(UploadPurpose.NOTICE).objectKey(NEW_KEY)
+                .contentType("image/webp").status(ImageUploadStatus.COMPLETED).build()));
+        lenient().when(userUploadOpenPolicy.isOpen()).thenReturn(false);
+
+        // when
+        AttachmentPlan plan = imageUploadAttachmentService.plan(ImageUploadTargetType.NOTICE, null,
+                List.of(BASE_URL + NEW_KEY), UploadPurpose.NOTICE, USER_ID, InvalidInputException::new);
+
+        // then
+        assertThat(plan.newUploadIds()).containsExactly(1L);
     }
 
     @Test

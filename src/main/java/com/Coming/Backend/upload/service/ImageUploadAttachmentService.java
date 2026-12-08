@@ -36,12 +36,15 @@ public class ImageUploadAttachmentService {
     private final ImageUploadRepository imageUploadRepository;
     private final ImageStorage imageStorage;
     private final ApplicationEventPublisher eventPublisher;
+    private final UserUploadOpenPolicy userUploadOpenPolicy;
 
     /**
      * 대상의 사진을 urls로 맞출 계획을 세운다. 읽기만 하므로 도메인의 다른 검사보다 먼저 불러 오류 순서를 지킬 수 있다.
      * <ul>
      *   <li>이미 이 대상에 연결된 업로드의 URL은 그대로 둔다 (올린 회원과 관계없이 통과)</li>
      *   <li>새 URL은 uploaderId 본인이 purpose로 올려 완료(COMPLETED)한 업로드여야 한다</li>
+     *   <li>회원 사진(PROFILE·POST)을 새로 연결하는 것은 공개 시각 이후에만 된다. 발급 차단 전에 받아 둔 업로드로
+     *       우회하지 못하게 연결 시점에도 확인한다</li>
      *   <li>이 대상에 연결돼 있었지만 urls에 없는 업로드는 해제 대상이다</li>
      * </ul>
      *
@@ -67,6 +70,9 @@ public class ImageUploadAttachmentService {
                     .filter(found -> found.getStatus() == ImageUploadStatus.COMPLETED)
                     .orElseThrow(onInvalid);
             newUploadIds.add(upload.getId());
+        }
+        if (!newUploadIds.isEmpty() && !purpose.isAdminOnly() && !userUploadOpenPolicy.isOpen()) {
+            throw onInvalid.get();
         }
         List<Long> releasedUploadIds = attachedByKey.values().stream()
                 .filter(upload -> !requestedKeys.contains(upload.getObjectKey()))
