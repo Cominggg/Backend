@@ -3,6 +3,7 @@ package com.Coming.Backend.post.service;
 import com.Coming.Backend.auth.entity.User;
 import com.Coming.Backend.auth.repository.UserRepository;
 import com.Coming.Backend.auth.service.UserStatusValidator;
+import com.Coming.Backend.common.exception.ContentImageInvalidException;
 import com.Coming.Backend.common.exception.InvalidInputException;
 import com.Coming.Backend.common.response.PageResponse;
 import com.Coming.Backend.common.util.LikeEscapeUtils;
@@ -38,6 +39,10 @@ import com.Coming.Backend.post.repository.PostRecommendRepository;
 import com.Coming.Backend.post.repository.PostRepository;
 import com.Coming.Backend.post.util.TiptapEntityTagExtractor;
 import com.Coming.Backend.post.util.TiptapEntityTagExtractor.EntityTag;
+import com.Coming.Backend.upload.entity.ImageUploadTargetType;
+import com.Coming.Backend.upload.entity.UploadPurpose;
+import com.Coming.Backend.upload.service.ImageUploadAttachmentService;
+import com.Coming.Backend.upload.service.ImageUploadAttachmentService.AttachmentPlan;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -53,7 +58,9 @@ import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Service
@@ -69,6 +76,7 @@ public class PostService {
     private final UserRepository userRepository;
     private final EntityLookupService entityLookupService;
     private final UserStatusValidator userStatusValidator;
+    private final ImageUploadAttachmentService imageUploadAttachmentService;
 
     private static final int MIN_SEARCH_QUERY_LENGTH = 2;
 
@@ -82,12 +90,14 @@ public class PostService {
      * 그 밖에 카드가 가리키는 엔티티의 실존 여부는 검증하지 않는다 — 삭제된 참조와 동일하게
      * 조회 시점에 EntityLookupService가 조용히 제외한다.
      * coverConcertId는 본문 공연 카드 중 하나여야 한다.
+     * 본문 사진은 작성자 본인이 올린 POST 업로드여야 하고(아니면 ContentImageInvalidException), 저장과 함께 이 글에 연결된다.
      */
     @Transactional
     public PostCreateResponse create(Long userId, PostCreateRequest request) {
         userStatusValidator.validateWritable(userId);
         SanitizedContent content = TiptapContentCodec.sanitize(request.content());
         List<EntityTag> tags = TiptapEntityTagExtractor.extract(content.tree());
+        AttachmentPlan imagePlan = planImages(null, userId, content);
         Set<Long> taggedConcertIds = concertIdsOf(tags);
         validateConcertsNotHidden(taggedConcertIds);
         if (request.coverConcertId() != null && !taggedConcertIds.contains(request.coverConcertId())) {
@@ -107,6 +117,7 @@ public class PostService {
                 .build();
         postRepository.save(post);
         saveEntityTags(post.getId(), tags);
+        imageUploadAttachmentService.apply(imagePlan, post.getId());
 
         return new PostCreateResponse(post.getId());
     }
@@ -125,14 +136,13 @@ public class PostService {
         List<PostEntityTag> tags = postEntityTagRepository.findByPostId(id);
         List<PostEntityTagResponse> entityTags = mapEntityTagsByPost(tags).getOrDefault(id, List.of());
 
-        String authorNickname = userRepository.findById(post.getUserId())
-                .map(User::getNickname)
-                .orElse(null);
+        Optional<User> author = userRepository.findById(post.getUserId());
         Boolean isRecommended = userId == null ? null : postRecommendRepository.existsByUserIdAndPostId(userId, id);
 
         return new PostDetailResponse(
                 post.getId(),
-                authorNickname,
+                author.map(User::getNickname).orElse(null),
+                author.map(User::getProfileImageUrl).orElse(null),
                 post.getCategory(),
                 post.getTitle(),
                 removeUnavailableConcertMentions(TiptapContentCodec.read(post.getContent()), entityTags),
@@ -161,7 +171,7 @@ public class PostService {
     }
 
     /**
-     * Post 목록을 PostSummaryResponse 목록으로 변환한다. entityTags·authorNickname을 배치 조회해 채운다.
+     * Post 목록을 PostSummaryResponse 목록으로 변환한다. entityTags·작성자 닉네임·프로필 사진을 배치 조회해 채운다.
      * 백링크·통합검색 등 다른 조회 API에서도 재사용한다.
      */
     public List<PostSummaryResponse> toSummaryResponses(List<Post> posts) {
@@ -171,18 +181,18 @@ public class PostService {
         List<Long> postIds = posts.stream().map(Post::getId).toList();
         Map<Long, List<PostEntityTagResponse>> tagsByPost =
                 mapEntityTagsByPost(postEntityTagRepository.findByPostIdIn(postIds));
-        Map<Long, String> nicknameByUserId = userRepository.findAllByIdIn(
+        // 탈퇴 회원은 닉네임·프로필 사진이 null이라 그대로 null로 노출된다.
+        Map<Long, User> authorById = userRepository.findAllByIdIn(
                 posts.stream().map(Post::getUserId).collect(Collectors.toSet())
         ).stream()
-                // 탈퇴 회원은 닉네임이 null이라 toMap에 넣을 수 없으므로 제외한다(조회 시 null로 노출).
-                .filter(user -> user.getNickname() != null)
-                .collect(Collectors.toMap(User::getId, User::getNickname));
+                .collect(Collectors.toMap(User::getId, Function.identity()));
 
         return posts.stream().map(post -> {
             List<PostEntityTagResponse> tags = tagsByPost.getOrDefault(post.getId(), List.of());
             return new PostSummaryResponse(
                     post.getId(),
-                    nicknameByUserId.get(post.getUserId()),
+                    authorAttribute(authorById, post.getUserId(), User::getNickname),
+                    authorAttribute(authorById, post.getUserId(), User::getProfileImageUrl),
                     post.getCategory(),
                     post.getTitle(),
                     tags,
@@ -283,11 +293,13 @@ public class PostService {
      * (수정 화면이 같은 카드를 다시 보내므로).
      * coverConcertId가 주어지면 최종 태그(본문에서 뽑은 태그, content가 없으면 저장된 태그)의 공개 공연이어야 한다.
      * 주어지지 않으면 기존 대표를 유지하되, content 수정으로 대표 공연 카드가 빠지면 비운다.
+     * content가 주어지면 새로 넣은 사진을 이 글에 연결하고, 본문에서 빠진 기존 사진은 커밋 직후 삭제한다.
+     * 사진 연결 계획과 반영 사이에 같은 글의 다른 수정·삭제가 끼지 않도록 게시글 행을 잠근다.
      */
     @Transactional
     public void update(Long userId, Long id, PostUpdateRequest request) {
         userStatusValidator.validateWritable(userId);
-        Post post = postRepository.findById(id).orElseThrow(PostNotFoundException::new);
+        Post post = postRepository.findByIdForUpdate(id).orElseThrow(PostNotFoundException::new);
         if (!post.isAuthoredBy(userId)) {
             throw new PostForbiddenException();
         }
@@ -296,11 +308,13 @@ public class PostService {
         String contentText = null;
         List<EntityTag> tags = null;
         Set<Long> requestedConcertIds = null;
+        AttachmentPlan imagePlan = null;
         if (request.content() != null) {
             SanitizedContent content = TiptapContentCodec.sanitize(request.content());
             contentJson = content.json();
             contentText = content.text();
             tags = TiptapEntityTagExtractor.extract(content.tree());
+            imagePlan = planImages(id, userId, content);
             requestedConcertIds = concertIdsOf(tags);
         }
         validateConcertTagChanges(id, requestedConcertIds, request.coverConcertId());
@@ -310,6 +324,7 @@ public class PostService {
         if (tags != null) {
             postEntityTagRepository.deleteByPostId(id);
             saveEntityTags(id, tags);
+            imageUploadAttachmentService.apply(imagePlan, id);
         }
         post.applyCoverConcert(requestedConcertIds, request.coverConcertId());
     }
@@ -317,11 +332,12 @@ public class PostService {
     /**
      * 게시글을 삭제한다. 작성자 본인만 삭제할 수 있다.
      * 게시글이 사라지면 그 밑의 댓글·좋아요·추천은 다시 보여줄 곳이 없으므로 함께 물리 삭제한다.
+     * 본문 사진은 커밋 직후 삭제한다.
      */
     @Transactional
     public void delete(Long userId, Long id) {
         userStatusValidator.validateWritable(userId);
-        Post post = postRepository.findById(id).orElseThrow(PostNotFoundException::new);
+        Post post = postRepository.findByIdForUpdate(id).orElseThrow(PostNotFoundException::new);
         if (!post.isAuthoredBy(userId)) {
             throw new PostForbiddenException();
         }
@@ -333,7 +349,7 @@ public class PostService {
      */
     @Transactional
     public void adminDelete(Long id) {
-        Post post = postRepository.findById(id).orElseThrow(PostNotFoundException::new);
+        Post post = postRepository.findByIdForUpdate(id).orElseThrow(PostNotFoundException::new);
         deletePostAndDependents(post);
     }
 
@@ -343,7 +359,21 @@ public class PostService {
         commentRepository.deleteByPostId(id);
         postRecommendRepository.deleteByPostId(id);
         postEntityTagRepository.deleteByPostId(id);
+        imageUploadAttachmentService.releaseAll(ImageUploadTargetType.POST, id);
         postRepository.delete(post);
+    }
+
+    private static String authorAttribute(Map<Long, User> authorById, Long userId, Function<User, String> attribute) {
+        User author = authorById.get(userId);
+        return author == null ? null : attribute.apply(author);
+    }
+
+    /**
+     * 본문 사진의 연결 계획을 세운다. 새 사진은 작성자 본인의 POST 업로드여야 하고, 이미 이 글에 연결된 사진은 통과한다.
+     */
+    private AttachmentPlan planImages(Long postId, Long authorId, SanitizedContent content) {
+        return imageUploadAttachmentService.plan(ImageUploadTargetType.POST, postId, content.imageSources(),
+                UploadPurpose.POST, authorId, ContentImageInvalidException::new);
     }
 
     /**

@@ -38,7 +38,69 @@ class TiptapContentCodecTest {
         return Map.of("type", "doc", "content", paragraphs);
     }
 
+    private static Map<String, Object> image(String src) {
+        return Map.of("type", "image", "attrs", Map.of("src", src, "width", 10, "height", 10));
+    }
+
+    private static Map<String, Object> docWithImages(List<String> sources) {
+        return Map.of("type", "doc", "content", sources.stream().map(TiptapContentCodecTest::image).toList());
+    }
+
+    private static List<String> sources(int count) {
+        List<String> sources = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            sources.add("https://img.comingg.com/posts/" + i + ".webp");
+        }
+        return sources;
+    }
+
     // ===== sanitize =====
+
+    @Test
+    void should_return_image_sources_in_content_order_when_ten_images_given() {
+        // given
+        List<String> sources = sources(10);
+
+        // when
+        TiptapContentCodec.SanitizedContent result = TiptapContentCodec.sanitize(docWithImages(sources));
+
+        // then
+        assertThat(result.imageSources()).containsExactlyElementsOf(sources);
+        assertThat(result.text()).isEmpty();
+    }
+
+    @Test
+    void should_throw_content_invalid_format_when_more_than_ten_images_given() {
+        // given
+        Map<String, Object> content = docWithImages(sources(11));
+
+        // when & then
+        assertThatThrownBy(() -> TiptapContentCodec.sanitize(content))
+                .isInstanceOf(ContentInvalidFormatException.class);
+    }
+
+    @Test
+    void should_throw_content_invalid_format_when_same_image_src_repeated() {
+        // given
+        Map<String, Object> content = docWithImages(List.of("https://img.comingg.com/posts/a.webp",
+                "https://img.comingg.com/posts/a.webp"));
+
+        // when & then
+        assertThatThrownBy(() -> TiptapContentCodec.sanitize(content))
+                .isInstanceOf(ContentInvalidFormatException.class);
+    }
+
+    @Test
+    void should_throw_content_too_long_before_image_count_when_both_exceeded() {
+        // given
+        List<Object> blocks = new ArrayList<>(sources(11).stream().map(TiptapContentCodecTest::image).toList());
+        blocks.add(Map.of("type", "paragraph", "content", List.of(Map.of("type", "text", "text", "가".repeat(10001)))));
+        Map<String, Object> content = Map.of("type", "doc", "content", blocks);
+
+        // when & then
+        assertThatThrownBy(() -> TiptapContentCodec.sanitize(content))
+                .isInstanceOf(ContentTooLongException.class);
+    }
 
     @Test
     void should_return_tree_json_and_text_when_valid_content_given() {

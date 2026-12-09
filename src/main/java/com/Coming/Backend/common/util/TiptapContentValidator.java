@@ -19,7 +19,7 @@ import java.util.stream.Collectors;
 public final class TiptapContentValidator {
 
     private static final Set<String> TOP_LEVEL_TYPES =
-            Set.of("paragraph", "heading", "bulletList", "orderedList", "blockquote", "entityMentionCard");
+            Set.of("paragraph", "heading", "bulletList", "orderedList", "blockquote", "entityMentionCard", "image");
     private static final Set<String> INLINE_TYPES = Set.of("text", "hardBreak");
     private static final Set<String> PARAGRAPH_ONLY = Set.of("paragraph");
     private static final Set<String> LIST_ITEM_ONLY = Set.of("listItem");
@@ -55,6 +55,7 @@ public final class TiptapContentValidator {
             case "orderedList" -> withContent(orderedList(node), node, LIST_ITEM_ONLY, 1);
             case "listItem", "blockquote" -> withContent(node(type), node, PARAGRAPH_ONLY, 1);
             case "entityMentionCard" -> entityMentionCard(node);
+            case "image" -> image(node);
             case "text" -> text(node);
             case "hardBreak" -> {
                 requireNoContent(node);
@@ -140,6 +141,27 @@ public final class TiptapContentValidator {
         return node("entityMentionCard", sanitizedAttrs);
     }
 
+    /**
+     * 사진 노드는 src(문자열)·width·height(1 이상 정수)만 남긴다. src가 쓸 수 있는 업로드인지는 도메인 서비스가 확인한다.
+     */
+    private static Map<String, Object> image(Map<?, ?> node) {
+        requireNoContent(node);
+        Map<?, ?> attrs = attrs(node);
+        Object width = attrs.get("width");
+        Object height = attrs.get("height");
+        boolean isValid = attrs.get("src") instanceof String
+                && isPositiveInteger(width)
+                && isPositiveInteger(height);
+        if (!isValid) {
+            throw new ContentInvalidFormatException();
+        }
+        Map<String, Object> sanitizedAttrs = new LinkedHashMap<>();
+        sanitizedAttrs.put("src", attrs.get("src"));
+        sanitizedAttrs.put("width", width);
+        sanitizedAttrs.put("height", height);
+        return node("image", sanitizedAttrs);
+    }
+
     private static Map<String, Object> text(Map<?, ?> node) {
         if (!(node.get("text") instanceof String text)) {
             throw new ContentInvalidFormatException();
@@ -169,7 +191,7 @@ public final class TiptapContentValidator {
     }
 
     /**
-     * atom·leaf 노드(entityMentionCard, hardBreak)는 자식을 가질 수 없다. 빈 content는 허용한다.
+     * atom·leaf 노드(entityMentionCard, image, hardBreak)는 자식을 가질 수 없다. 빈 content는 허용한다.
      */
     private static void requireNoContent(Map<?, ?> node) {
         if (node.get("content") instanceof List<?> content && !content.isEmpty()) {
@@ -209,6 +231,10 @@ public final class TiptapContentValidator {
 
     private static boolean isInteger(Object value) {
         return value instanceof Integer || value instanceof Long;
+    }
+
+    private static boolean isPositiveInteger(Object value) {
+        return isInteger(value) && ((Number) value).longValue() >= 1;
     }
 
     private static boolean isOptionalString(Object value) {

@@ -134,6 +134,7 @@ public class AdminController {
     }
 
     @Operation(summary = "공지사항 작성")
+    @ApiResponse(responseCode = "400", description = "CONTENT_INVALID_FORMAT · CONTENT_TOO_LONG · CONTENT_IMAGE_INVALID")
     @PostMapping("/notices")
     public ResponseEntity<AdminNoticeCreateResponse> createNotice(
             @AuthenticationPrincipal Long adminId,
@@ -142,12 +143,14 @@ public class AdminController {
     }
 
     @Operation(summary = "공지사항 수정")
+    @ApiResponse(responseCode = "400", description = "CONTENT_INVALID_FORMAT · CONTENT_TOO_LONG · CONTENT_IMAGE_INVALID")
     @ApiResponse(responseCode = "404", description = "NOTICE_NOT_FOUND")
     @PatchMapping("/notices/{id}")
     public ResponseEntity<Void> updateNotice(
+            @AuthenticationPrincipal Long adminId,
             @PathVariable Long id,
             @RequestBody @Valid AdminNoticeUpdateRequest request) {
-        adminService.updateNotice(id, request);
+        adminService.updateNotice(adminId, id, request);
         return ResponseEntity.ok().build();
     }
 
@@ -220,6 +223,14 @@ public class AdminController {
         return ResponseEntity.noContent().build();
     }
 
+    @Operation(summary = "회원 프로필 사진 삭제")
+    @ApiResponse(responseCode = "404", description = "USER_NOT_FOUND")
+    @DeleteMapping("/users/{id}/profile-image")
+    public ResponseEntity<Void> deleteUserProfileImage(@PathVariable Long id) {
+        adminService.deleteUserProfileImage(id);
+        return ResponseEntity.noContent().build();
+    }
+
     @Operation(summary = "EXCLUDED 공연 목록 조회")
     @GetMapping("/concerts/excluded")
     public ResponseEntity<PageResponse<AdminExcludedConcertResponse>> getExcludedConcerts(
@@ -242,19 +253,24 @@ public class AdminController {
     }
 
     @Operation(summary = "공연 직접 등록")
+    @ApiResponse(responseCode = "400", description = "INVALID_INPUT · CONCERT_POSTER_INVALID")
+    @ApiResponse(responseCode = "409", description = "CONCERT_ALREADY_EXISTS")
     @PostMapping("/concerts")
     public ResponseEntity<AdminConcertCreateResponse> createConcert(
+            @AuthenticationPrincipal Long adminId,
             @RequestBody @Valid AdminConcertCreateRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(adminService.createConcert(request));
+        return ResponseEntity.status(HttpStatus.CREATED).body(adminService.createConcert(adminId, request));
     }
 
     @Operation(summary = "공연 정보 수정")
+    @ApiResponse(responseCode = "400", description = "INVALID_INPUT · CONCERT_POSTER_INVALID")
     @ApiResponse(responseCode = "404", description = "CONCERT_NOT_FOUND")
     @PutMapping("/concerts/{id}")
     public ResponseEntity<Void> updateConcert(
+            @AuthenticationPrincipal Long adminId,
             @PathVariable Long id,
             @RequestBody @Valid AdminConcertUpdateRequest request) {
-        adminService.updateConcert(id, request);
+        adminService.updateConcert(adminId, id, request);
         return ResponseEntity.ok().build();
     }
 

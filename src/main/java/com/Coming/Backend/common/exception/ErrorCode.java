@@ -27,6 +27,7 @@ public enum ErrorCode {
     TERMS_NOT_AGREED(HttpStatus.BAD_REQUEST, "필수 약관에 동의해야 합니다."),
     BIRTH_YEAR_REQUIRED(HttpStatus.BAD_REQUEST, "생년은 필수입니다."),
     NICKNAME_REQUIRED(HttpStatus.BAD_REQUEST, "닉네임은 필수입니다."),
+    PROFILE_IMAGE_INVALID(HttpStatus.BAD_REQUEST, "프로필 사진으로 쓸 수 없는 이미지입니다. 사진을 다시 올려주세요."),
 
     // Artist
     ARTIST_NOT_FOUND(HttpStatus.NOT_FOUND, "존재하지 않는 아티스트입니다."),
@@ -42,6 +43,7 @@ public enum ErrorCode {
     ALREADY_IN_CALENDAR(HttpStatus.CONFLICT, "이미 캘린더에 추가된 공연입니다."),
     NOT_IN_CALENDAR(HttpStatus.BAD_REQUEST, "캘린더에 없는 공연입니다."),
     CONCERT_ALREADY_EXISTS(HttpStatus.CONFLICT, "이미 존재하는 공연입니다."),
+    CONCERT_POSTER_INVALID(HttpStatus.BAD_REQUEST, "포스터로 쓸 수 없는 이미지입니다. 포스터를 다시 올려주세요."),
     CONCERT_NOT_ENDED(HttpStatus.BAD_REQUEST, "공연 종료 후 별점을 등록할 수 있습니다."),
     SETLIST_TEMPORARILY_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "셋리스트를 일시적으로 불러올 수 없습니다. 잠시 후 다시 시도해주세요."),
 
@@ -57,6 +59,7 @@ public enum ErrorCode {
     // Content (게시글·공지사항 본문)
     CONTENT_TOO_LONG(HttpStatus.BAD_REQUEST, "본문은 10000자를 초과할 수 없습니다."),
     CONTENT_INVALID_FORMAT(HttpStatus.BAD_REQUEST, "허용되지 않는 본문 형식입니다."),
+    CONTENT_IMAGE_INVALID(HttpStatus.BAD_REQUEST, "본문에 넣을 수 없는 사진입니다. 사진을 다시 올려주세요."),
 
     // Post
     POST_NOT_FOUND(HttpStatus.NOT_FOUND, "존재하지 않는 게시글입니다."),
@@ -91,6 +94,7 @@ public enum ErrorCode {
     UPLOAD_LIMIT_EXCEEDED(HttpStatus.TOO_MANY_REQUESTS, "업로드 한도를 초과했습니다. 잠시 후 다시 시도해주세요."),
     UPLOAD_NOT_FOUND(HttpStatus.NOT_FOUND, "존재하지 않는 업로드입니다."),
     UPLOAD_OBJECT_MISSING(HttpStatus.BAD_REQUEST, "업로드한 파일을 찾을 수 없습니다. 파일을 먼저 올려주세요."),
+    UPLOAD_NOT_OPEN(HttpStatus.FORBIDDEN, "사진 올리기는 아직 열리지 않았습니다."),
 
     // Pipeline
     PIPELINE_NOT_FOUND(HttpStatus.NOT_FOUND, "Data 파이프라인에서 해당 리소스를 찾을 수 없습니다."),

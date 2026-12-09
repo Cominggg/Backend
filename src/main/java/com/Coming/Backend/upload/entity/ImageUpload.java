@@ -62,6 +62,14 @@ public class ImageUpload extends BaseCreatedEntity {
     @Column(name = "attached_at")
     private LocalDateTime attachedAt;
 
+    /** ATTACHED일 때 연결된 대상. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "target_type", length = 20)
+    private ImageUploadTargetType targetType;
+
+    @Column(name = "target_id")
+    private Long targetId;
+
     public static ImageUpload pending(Long userId, UploadPurpose purpose, String objectKey, String contentType) {
         return ImageUpload.builder()
                 .userId(userId)

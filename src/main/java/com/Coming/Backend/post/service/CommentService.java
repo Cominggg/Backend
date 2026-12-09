@@ -31,6 +31,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -69,12 +70,12 @@ public class CommentService {
                 topLevelComments.stream(),
                 repliesByParentId.values().stream().flatMap(List::stream)
         ).toList();
-        Map<Long, String> nicknameByUserId = findNicknames(allComments);
+        Map<Long, User> authorById = findAuthors(allComments);
 
         // 소프트 삭제된 댓글은 좋아요 여부를 노출하지 않으므로 배치 조회 대상에서 제외한다.
         List<Comment> notDeletedComments = allComments.stream().filter(comment -> !comment.isDeleted()).toList();
         Set<Long> likedCommentIds = findLikedCommentIds(userId, notDeletedComments);
-        CommentViewContext context = new CommentViewContext(userId, postAuthorId, nicknameByUserId, likedCommentIds);
+        CommentViewContext context = new CommentViewContext(userId, postAuthorId, authorById, likedCommentIds);
 
         List<CommentResponse> content = topLevelComments.stream()
                 .map(comment -> toResponse(comment, repliesByParentId.getOrDefault(comment.getId(), List.of()), context))
@@ -203,14 +204,15 @@ public class CommentService {
                 .map(reply -> toResponse(reply, List.of(), context))
                 .toList();
 
-        String authorNickname = context.nicknameByUserId().get(comment.getUserId());
+        User author = context.authorById().get(comment.getUserId());
         Boolean isLiked = context.viewerId() == null || comment.isDeleted()
                 ? null
                 : context.likedCommentIds().contains(comment.getId());
 
         return new CommentResponse(
                 comment.getId(),
-                authorNickname,
+                author == null ? null : author.getNickname(),
+                author == null ? null : author.getProfileImageUrl(),
                 comment.isVisibleAuthor(context.viewerId()),
                 comment.isVisibleAuthor(context.postAuthorId()),
                 comment.getDisplayContent(),
@@ -222,15 +224,16 @@ public class CommentService {
         );
     }
 
-    private Map<Long, String> findNicknames(List<Comment> comments) {
+    /**
+     * 댓글 작성자를 배치 조회한다. 탈퇴 회원은 닉네임·프로필 사진이 null이라 그대로 null로 노출된다.
+     */
+    private Map<Long, User> findAuthors(List<Comment> comments) {
         if (comments.isEmpty()) {
             return Map.of();
         }
         Set<Long> userIds = comments.stream().map(Comment::getUserId).collect(Collectors.toSet());
-        // 탈퇴 회원은 닉네임이 null이라 toMap에 넣을 수 없으므로 제외한다(조회 시 null로 노출).
         return userRepository.findAllByIdIn(userIds).stream()
-                .filter(user -> user.getNickname() != null)
-                .collect(Collectors.toMap(User::getId, User::getNickname));
+                .collect(Collectors.toMap(User::getId, Function.identity()));
     }
 
     private Set<Long> findLikedCommentIds(Long userId, List<Comment> comments) {
@@ -245,6 +248,6 @@ public class CommentService {
      * 댓글 응답 변환에 필요한 조회 결과. viewerId는 현재 사용자(비인증이면 null), postAuthorId는 게시글 작성자다.
      */
     private record CommentViewContext(Long viewerId, Long postAuthorId,
-                                      Map<Long, String> nicknameByUserId, Set<Long> likedCommentIds) {
+                                      Map<Long, User> authorById, Set<Long> likedCommentIds) {
     }
 }

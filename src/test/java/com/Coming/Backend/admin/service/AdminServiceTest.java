@@ -1,5 +1,8 @@
 package com.Coming.Backend.admin.service;
 
+import com.Coming.Backend.concert.exception.ConcertPosterInvalidException;
+import com.Coming.Backend.auth.exception.UserNotFoundException;
+import com.Coming.Backend.auth.service.ProfileImageService;
 import com.Coming.Backend.admin.client.DataPipelineClient;
 import com.Coming.Backend.admin.dto.AdminArtistCollectRequest;
 import com.Coming.Backend.admin.dto.AdminArtistSearchResult;
@@ -56,7 +59,6 @@ import com.Coming.Backend.concert.entity.Concert;
 import com.Coming.Backend.concert.entity.ConcertArtist;
 import com.Coming.Backend.concert.entity.ConcertArtistCandidate;
 import com.Coming.Backend.concert.entity.ConcertBookingLink;
-import com.Coming.Backend.concert.entity.ConcertImage;
 import com.Coming.Backend.concert.entity.ConcertStatus;
 import com.Coming.Backend.concert.exception.ConcertAlreadyExistsException;
 import com.Coming.Backend.concert.exception.ConcertArtistAlreadyExistsException;
@@ -67,7 +69,6 @@ import com.Coming.Backend.concert.exception.ConcertNotPendingException;
 import com.Coming.Backend.concert.repository.ConcertArtistCandidateRepository;
 import com.Coming.Backend.concert.repository.ConcertArtistRepository;
 import com.Coming.Backend.concert.repository.ConcertBookingLinkRepository;
-import com.Coming.Backend.concert.repository.ConcertImageRepository;
 import com.Coming.Backend.concert.repository.ConcertRepository;
 import com.Coming.Backend.inquiry.entity.Inquiry;
 import com.Coming.Backend.inquiry.entity.InquiryStatus;
@@ -91,10 +92,15 @@ import com.Coming.Backend.report.entity.ReportTargetType;
 import com.Coming.Backend.report.exception.ReportNotFoundException;
 import com.Coming.Backend.report.exception.ReportTargetNotFoundException;
 import com.Coming.Backend.report.repository.ReportRepository;
+import com.Coming.Backend.common.exception.ContentImageInvalidException;
 import com.Coming.Backend.common.exception.ContentInvalidFormatException;
 import com.Coming.Backend.common.exception.ContentTooLongException;
 import com.Coming.Backend.common.exception.ErrorCode;
 import com.Coming.Backend.common.exception.InvalidInputException;
+import com.Coming.Backend.upload.entity.ImageUploadTargetType;
+import com.Coming.Backend.upload.entity.UploadPurpose;
+import com.Coming.Backend.upload.service.ImageUploadAttachmentService;
+import com.Coming.Backend.upload.service.ImageUploadAttachmentService.AttachmentPlan;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -118,11 +124,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 @ExtendWith(MockitoExtension.class)
 class AdminServiceTest {
@@ -169,8 +177,6 @@ class AdminServiceTest {
     @Mock
     private ConcertBookingLinkRepository concertBookingLinkRepository;
 
-    @Mock
-    private ConcertImageRepository concertImageRepository;
 
     @Mock
     private DataPipelineClient dataPipelineClient;
@@ -189,6 +195,19 @@ class AdminServiceTest {
 
     @Mock
     private WithdrawalService withdrawalService;
+
+    @Mock
+    private ImageUploadAttachmentService imageUploadAttachmentService;
+
+    @Mock
+    private ProfileImageService profileImageService;
+
+    private static final String NOTICE_IMAGE_URL = "https://img.comingg.com/notices/2026/12/a.webp";
+
+    private Map<String, Object> noticeContentWithImage() {
+        return Map.of("type", "doc", "content", List.of(
+                Map.of("type", "image", "attrs", Map.of("src", NOTICE_IMAGE_URL, "width", 800, "height", 600))));
+    }
 
     private static final Long USER_ID = 10L;
     private static final Long INQUIRY_ID = 1L;
@@ -259,11 +278,11 @@ class AdminServiceTest {
     }
 
     /**
-     * 허용 목록에 없는 노드(image)를 포함한 Tiptap 문서. 형식 위반 검증용.
+     * 허용 목록에 없는 노드(codeBlock)를 포함한 Tiptap 문서. 형식 위반 검증용.
      */
     private Map<String, Object> contentWithDisallowedNode() {
         return Map.of("type", "doc", "content", List.of(
-                Map.of("type", "image", "attrs", Map.of("src", "https://example.com/a.png"))
+                Map.of("type", "codeBlock", "content", List.of(Map.of("type", "text", "text", "x")))
         ));
     }
 
@@ -832,24 +851,19 @@ class AdminServiceTest {
     // -------------------------------------------------------------------------
 
     @Test
-    void should_return_image_urls_ordered_by_position_when_valid_id_given() {
+    void should_return_empty_image_urls_when_valid_id_given() {
         // given
         Concert concert = buildConcert(CONCERT_ID, ConcertStatus.UPCOMING);
-        List<ConcertImage> images = List.of(
-                ConcertImage.builder().id(1L).concertId(CONCERT_ID).url("https://example.com/1.jpg").position(0).build(),
-                ConcertImage.builder().id(2L).concertId(CONCERT_ID).url("https://example.com/2.jpg").position(1).build()
-        );
         given(concertRepository.findById(CONCERT_ID)).willReturn(Optional.of(concert));
         given(concertArtistRepository.findByConcertId(CONCERT_ID)).willReturn(List.of());
         given(artistRepository.findAllById(List.of())).willReturn(List.of());
         given(concertBookingLinkRepository.findByConcertId(CONCERT_ID)).willReturn(List.of());
-        given(concertImageRepository.findByConcertIdOrderByPosition(CONCERT_ID)).willReturn(images);
 
         // when
         AdminConcertDetailResponse response = adminService.getAdminConcert(CONCERT_ID);
 
         // then
-        assertThat(response.imageUrls()).containsExactly("https://example.com/1.jpg", "https://example.com/2.jpg");
+        assertThat(response.imageUrls()).isEmpty();
     }
 
     @Test
@@ -893,13 +907,13 @@ class AdminServiceTest {
         AdminConcertCreateRequest request = new AdminConcertCreateRequest(
                 "아이유 콘서트", "아이유",
                 LocalDate.now().plusDays(10), LocalDate.now().plusDays(12),
-                "올림픽공원 체조경기장", "https://example.com/poster.jpg",
+                "올림픽공원 체조경기장", null,
                 null, "VIP 150,000원", null, null
         );
         givenSaveReturnsConcertWithId(CONCERT_ID);
 
         // when
-        AdminConcertCreateResponse response = adminService.createConcert(request);
+        AdminConcertCreateResponse response = adminService.createConcert(ADMIN_ID, request);
 
         // then
         verify(concertRepository).save(any(Concert.class));
@@ -921,7 +935,7 @@ class AdminServiceTest {
                 .willReturn(true);
 
         // when & then
-        assertThatThrownBy(() -> adminService.createConcert(request))
+        assertThatThrownBy(() -> adminService.createConcert(ADMIN_ID, request))
                 .isInstanceOf(ConcertAlreadyExistsException.class);
         verify(concertRepository, never()).save(any());
     }
@@ -938,7 +952,7 @@ class AdminServiceTest {
         givenSaveReturnsConcertWithId(CONCERT_ID);
 
         // when
-        adminService.createConcert(request);
+        adminService.createConcert(ADMIN_ID, request);
 
         // then
         ArgumentCaptor<Concert> captor = ArgumentCaptor.forClass(Concert.class);
@@ -964,7 +978,7 @@ class AdminServiceTest {
         givenSaveReturnsConcertWithId(CONCERT_ID);
 
         // when
-        adminService.createConcert(request);
+        adminService.createConcert(ADMIN_ID, request);
 
         // then
         verify(concertBookingLinkRepository).deleteByConcertId(CONCERT_ID);
@@ -986,57 +1000,92 @@ class AdminServiceTest {
         givenSaveReturnsConcertWithId(CONCERT_ID);
 
         // when
-        adminService.createConcert(request);
+        adminService.createConcert(ADMIN_ID, request);
 
         // then
         verify(concertBookingLinkRepository, never()).deleteByConcertId(any());
         verify(concertBookingLinkRepository, never()).saveAll(any());
     }
 
-    @Test
-    void should_save_concert_images_when_image_urls_given() {
-        // given
-        List<String> imageUrls = List.of(
-                "https://example.com/1.jpg",
-                "https://example.com/2.jpg"
-        );
-        AdminConcertCreateRequest request = new AdminConcertCreateRequest(
+
+
+    // ----- 포스터 URL 규칙 · imageUrls deprecated (등록) -----
+
+    private static final String POSTER_UPLOAD_URL = "https://img.comingg.com/concerts/posters/2026/12/new.jpg";
+
+    private AdminConcertCreateRequest createRequestWithPoster(String posterUrl, List<String> imageUrls) {
+        return new AdminConcertCreateRequest(
                 "아이유 콘서트", null,
                 LocalDate.now().plusDays(10), LocalDate.now().plusDays(12),
-                "올림픽공원 체조경기장", null,
+                "올림픽공원 체조경기장", posterUrl,
                 imageUrls, null, null, null
         );
-        givenSaveReturnsConcertWithId(CONCERT_ID);
+    }
 
-        // when
-        adminService.createConcert(request);
-
-        // then
-        verify(concertImageRepository).deleteByConcertId(CONCERT_ID);
-        ArgumentCaptor<List<ConcertImage>> captor = ArgumentCaptor.forClass(List.class);
-        verify(concertImageRepository).saveAll(captor.capture());
-        assertThat(captor.getValue()).hasSize(2);
-        assertThat(captor.getValue().get(0).getPosition()).isEqualTo(0);
-        assertThat(captor.getValue().get(1).getPosition()).isEqualTo(1);
+    private AttachmentPlan posterPlan() {
+        return new AttachmentPlan(ImageUploadTargetType.CONCERT_POSTER, List.of(7L), List.of(),
+                ConcertPosterInvalidException::new);
     }
 
     @Test
-    void should_not_touch_concert_images_when_image_urls_is_null_on_create() {
+    void should_attach_poster_upload_to_saved_concert_when_poster_upload_url_given_on_create() {
         // given
-        AdminConcertCreateRequest request = new AdminConcertCreateRequest(
-                "아이유 콘서트", null,
-                LocalDate.now().plusDays(10), LocalDate.now().plusDays(12),
-                "올림픽공원 체조경기장", null,
-                null, null, null, null
-        );
+        AttachmentPlan plan = posterPlan();
+        given(imageUploadAttachmentService.plan(eq(ImageUploadTargetType.CONCERT_POSTER), isNull(),
+                eq(List.of(POSTER_UPLOAD_URL)), eq(UploadPurpose.CONCERT_POSTER), eq(ADMIN_ID), any())).willReturn(plan);
         givenSaveReturnsConcertWithId(CONCERT_ID);
 
         // when
-        adminService.createConcert(request);
+        adminService.createConcert(ADMIN_ID, createRequestWithPoster(POSTER_UPLOAD_URL, null));
 
         // then
-        verify(concertImageRepository, never()).deleteByConcertId(any());
-        verify(concertImageRepository, never()).saveAll(any());
+        ArgumentCaptor<Concert> captor = ArgumentCaptor.forClass(Concert.class);
+        verify(concertRepository).save(captor.capture());
+        assertThat(captor.getValue().getPosterUrl()).isEqualTo(POSTER_UPLOAD_URL);
+        verify(imageUploadAttachmentService).apply(plan, CONCERT_ID);
+    }
+
+    @Test
+    void should_save_without_poster_when_empty_poster_url_given_on_create() {
+        // given
+        givenSaveReturnsConcertWithId(CONCERT_ID);
+
+        // when
+        adminService.createConcert(ADMIN_ID, createRequestWithPoster("", null));
+
+        // then
+        ArgumentCaptor<Concert> captor = ArgumentCaptor.forClass(Concert.class);
+        verify(concertRepository).save(captor.capture());
+        assertThat(captor.getValue().getPosterUrl()).isNull();
+        verifyNoInteractions(imageUploadAttachmentService);
+    }
+
+    @Test
+    void should_throw_concert_poster_invalid_and_not_save_when_external_poster_url_given_on_create() {
+        // given
+        given(imageUploadAttachmentService.plan(any(), any(), any(), any(), any(), any()))
+                .willThrow(new ConcertPosterInvalidException());
+
+        // when & then
+        assertThatThrownBy(() -> adminService.createConcert(ADMIN_ID,
+                createRequestWithPoster("http://www.kopis.or.kr/upload/poster.jpg", null)))
+                .isInstanceOf(ConcertPosterInvalidException.class)
+                .hasMessage(ErrorCode.CONCERT_POSTER_INVALID.getMessage());
+        verify(concertRepository, never()).save(any());
+    }
+
+    @Test
+    void should_ignore_image_urls_when_image_urls_given_on_create() {
+        // given
+        givenSaveReturnsConcertWithId(CONCERT_ID);
+
+        // when
+        AdminConcertCreateResponse response = adminService.createConcert(ADMIN_ID,
+                createRequestWithPoster(null, List.of("https://example.com/1.jpg")));
+
+        // then
+        assertThat(response.concertId()).isEqualTo(CONCERT_ID);
+        verifyNoInteractions(imageUploadAttachmentService);
     }
 
     // -------------------------------------------------------------------------
@@ -1075,7 +1124,7 @@ class AdminServiceTest {
         given(concertRepository.findById(CONCERT_ID)).willReturn(Optional.of(concert));
 
         // when
-        adminService.updateConcert(CONCERT_ID, request);
+        adminService.updateConcert(ADMIN_ID, CONCERT_ID, request);
 
         // then
         assertThat(concert.getTitle()).isEqualTo("아이유 앙코르 콘서트");
@@ -1097,7 +1146,7 @@ class AdminServiceTest {
         given(concertRepository.findById(CONCERT_ID)).willReturn(Optional.of(concert));
 
         // when
-        adminService.updateConcert(CONCERT_ID, request);
+        adminService.updateConcert(ADMIN_ID, CONCERT_ID, request);
 
         // then
         verify(concertBookingLinkRepository).deleteByConcertId(CONCERT_ID);
@@ -1118,74 +1167,102 @@ class AdminServiceTest {
         given(concertRepository.findById(CONCERT_ID)).willReturn(Optional.of(concert));
 
         // when
-        adminService.updateConcert(CONCERT_ID, request);
+        adminService.updateConcert(ADMIN_ID, CONCERT_ID, request);
 
         // then
         verify(concertBookingLinkRepository, never()).deleteByConcertId(any());
         verify(concertBookingLinkRepository, never()).saveAll(any());
     }
 
-    @Test
-    void should_replace_concert_images_when_image_urls_given() {
-        // given
-        Concert concert = buildConcert(CONCERT_ID, ConcertStatus.UPCOMING);
-        List<String> imageUrls = List.of(
-                "https://example.com/1.jpg",
-                "https://example.com/2.jpg"
-        );
-        AdminConcertUpdateRequest request = new AdminConcertUpdateRequest(
-                null, null, null, null, null, null, imageUrls, null, null, null
-        );
-        given(concertRepository.findById(CONCERT_ID)).willReturn(Optional.of(concert));
 
-        // when
-        adminService.updateConcert(CONCERT_ID, request);
 
-        // then
-        verify(concertImageRepository).deleteByConcertId(CONCERT_ID);
-        ArgumentCaptor<List<ConcertImage>> captor = ArgumentCaptor.forClass(List.class);
-        verify(concertImageRepository).saveAll(captor.capture());
-        assertThat(captor.getValue()).hasSize(2);
-        assertThat(captor.getValue().get(0).getUrl()).isEqualTo("https://example.com/1.jpg");
-        assertThat(captor.getValue().get(0).getPosition()).isEqualTo(0);
-        assertThat(captor.getValue().get(1).getUrl()).isEqualTo("https://example.com/2.jpg");
-        assertThat(captor.getValue().get(1).getPosition()).isEqualTo(1);
+
+    // ----- 포스터 URL 규칙 · imageUrls deprecated (수정) -----
+
+    private AdminConcertUpdateRequest updateRequestWithPoster(String posterUrl, List<String> imageUrls) {
+        return new AdminConcertUpdateRequest(null, null, null, null, null, posterUrl, imageUrls, null, null, null);
     }
 
     @Test
-    void should_not_touch_concert_images_when_image_urls_is_null() {
+    void should_keep_poster_when_poster_url_is_null_on_update() {
         // given
         Concert concert = buildConcert(CONCERT_ID, ConcertStatus.UPCOMING);
-        AdminConcertUpdateRequest request = new AdminConcertUpdateRequest(
-                "새 제목", null, null, null, null, null, null, null, null, null
-        );
         given(concertRepository.findById(CONCERT_ID)).willReturn(Optional.of(concert));
 
         // when
-        adminService.updateConcert(CONCERT_ID, request);
+        adminService.updateConcert(ADMIN_ID, CONCERT_ID, updateRequestWithPoster(null, List.of("https://example.com/1.jpg")));
 
         // then
-        verify(concertImageRepository, never()).deleteByConcertId(any());
-        verify(concertImageRepository, never()).saveAll(any());
+        assertThat(concert.getPosterUrl()).isEqualTo("https://example.com/poster.jpg");
+        verifyNoInteractions(imageUploadAttachmentService);
     }
 
     @Test
-    void should_delete_all_concert_images_when_image_urls_is_empty_list() {
+    void should_keep_external_poster_when_same_url_as_stored_given_on_update() {
         // given
         Concert concert = buildConcert(CONCERT_ID, ConcertStatus.UPCOMING);
-        AdminConcertUpdateRequest request = new AdminConcertUpdateRequest(
-                null, null, null, null, null, null, List.of(), null, null, null
-        );
         given(concertRepository.findById(CONCERT_ID)).willReturn(Optional.of(concert));
 
         // when
-        adminService.updateConcert(CONCERT_ID, request);
+        adminService.updateConcert(ADMIN_ID, CONCERT_ID, updateRequestWithPoster("https://example.com/poster.jpg", null));
 
         // then
-        verify(concertImageRepository).deleteByConcertId(CONCERT_ID);
-        ArgumentCaptor<List<ConcertImage>> captor = ArgumentCaptor.forClass(List.class);
-        verify(concertImageRepository).saveAll(captor.capture());
-        assertThat(captor.getValue()).isEmpty();
+        assertThat(concert.getPosterUrl()).isEqualTo("https://example.com/poster.jpg");
+        verifyNoInteractions(imageUploadAttachmentService);
+    }
+
+    @Test
+    void should_attach_new_poster_and_release_previous_when_poster_upload_url_given_on_update() {
+        // given
+        Concert concert = buildConcert(CONCERT_ID, ConcertStatus.UPCOMING);
+        String dataPosterUrl = "https://img.comingg.com/concerts/posters/data/1/old.jpg";
+        concert.changePoster(dataPosterUrl);
+        given(concertRepository.findById(CONCERT_ID)).willReturn(Optional.of(concert));
+        AttachmentPlan plan = posterPlan();
+        given(imageUploadAttachmentService.plan(eq(ImageUploadTargetType.CONCERT_POSTER), eq(CONCERT_ID),
+                eq(List.of(POSTER_UPLOAD_URL)), eq(UploadPurpose.CONCERT_POSTER), eq(ADMIN_ID), any())).willReturn(plan);
+
+        // when
+        adminService.updateConcert(ADMIN_ID, CONCERT_ID, updateRequestWithPoster(POSTER_UPLOAD_URL, null));
+
+        // then
+        verify(imageUploadAttachmentService).apply(plan, CONCERT_ID);
+        verify(imageUploadAttachmentService).releaseUnrecorded(dataPosterUrl, "concerts/posters/");
+        assertThat(concert.getPosterUrl()).isEqualTo(POSTER_UPLOAD_URL);
+    }
+
+    @Test
+    void should_delete_poster_and_release_previous_when_empty_poster_url_given_on_update() {
+        // given
+        Concert concert = buildConcert(CONCERT_ID, ConcertStatus.UPCOMING);
+        given(concertRepository.findById(CONCERT_ID)).willReturn(Optional.of(concert));
+        AttachmentPlan plan = new AttachmentPlan(ImageUploadTargetType.CONCERT_POSTER, List.of(), List.of(),
+                ConcertPosterInvalidException::new);
+        given(imageUploadAttachmentService.plan(eq(ImageUploadTargetType.CONCERT_POSTER), eq(CONCERT_ID),
+                eq(List.of()), eq(UploadPurpose.CONCERT_POSTER), eq(ADMIN_ID), any())).willReturn(plan);
+
+        // when
+        adminService.updateConcert(ADMIN_ID, CONCERT_ID, updateRequestWithPoster("", null));
+
+        // then
+        verify(imageUploadAttachmentService).apply(plan, CONCERT_ID);
+        verify(imageUploadAttachmentService).releaseUnrecorded("https://example.com/poster.jpg", "concerts/posters/");
+        assertThat(concert.getPosterUrl()).isNull();
+    }
+
+    @Test
+    void should_throw_concert_poster_invalid_and_keep_poster_when_external_url_given_on_update() {
+        // given
+        Concert concert = buildConcert(CONCERT_ID, ConcertStatus.UPCOMING);
+        given(concertRepository.findById(CONCERT_ID)).willReturn(Optional.of(concert));
+        given(imageUploadAttachmentService.plan(any(), any(), any(), any(), any(), any()))
+                .willThrow(new ConcertPosterInvalidException());
+
+        // when & then
+        assertThatThrownBy(() -> adminService.updateConcert(ADMIN_ID, CONCERT_ID,
+                updateRequestWithPoster("https://ticket.example.com/other.jpg", null)))
+                .isInstanceOf(ConcertPosterInvalidException.class);
+        assertThat(concert.getPosterUrl()).isEqualTo("https://example.com/poster.jpg");
     }
 
     @Test
@@ -1199,7 +1276,7 @@ class AdminServiceTest {
         given(concertRepository.findById(CONCERT_ID)).willReturn(Optional.of(concert));
 
         // when
-        adminService.updateConcert(CONCERT_ID, request);
+        adminService.updateConcert(ADMIN_ID, CONCERT_ID, request);
 
         // then
         assertThat(concert.getTicketOpenAt()).isEqualTo(ticketOpenAt);
@@ -1216,7 +1293,7 @@ class AdminServiceTest {
         given(concertRepository.findById(CONCERT_ID)).willReturn(Optional.of(concert));
 
         // when
-        adminService.updateConcert(CONCERT_ID, request);
+        adminService.updateConcert(ADMIN_ID, CONCERT_ID, request);
 
         // then
         assertThat(concert.getTicketOpenAt()).isNull();
@@ -1231,7 +1308,7 @@ class AdminServiceTest {
         given(concertRepository.findById(999L)).willReturn(Optional.empty());
 
         // when & then
-        assertThatThrownBy(() -> adminService.updateConcert(999L, request))
+        assertThatThrownBy(() -> adminService.updateConcert(ADMIN_ID, 999L, request))
                 .isInstanceOf(ConcertNotFoundException.class);
     }
 
@@ -2188,6 +2265,40 @@ class AdminServiceTest {
     }
 
     @Test
+    void should_attach_notice_images_to_saved_notice_when_content_has_image() {
+        // given
+        AdminNoticeCreateRequest request = new AdminNoticeCreateRequest("사진 공지", noticeContentWithImage(), null);
+        AttachmentPlan plan = new AttachmentPlan(ImageUploadTargetType.NOTICE, List.of(1L), List.of(),
+                ContentImageInvalidException::new);
+        given(imageUploadAttachmentService.plan(eq(ImageUploadTargetType.NOTICE), isNull(),
+                eq(List.of(NOTICE_IMAGE_URL)), eq(UploadPurpose.NOTICE), eq(ADMIN_ID), any())).willReturn(plan);
+        given(noticeRepository.save(any(Notice.class))).willAnswer(invocation -> {
+            Notice saved = invocation.getArgument(0);
+            ReflectionTestUtils.setField(saved, "id", NOTICE_ID);
+            return saved;
+        });
+
+        // when
+        adminService.createNotice(ADMIN_ID, request);
+
+        // then
+        verify(imageUploadAttachmentService).apply(plan, NOTICE_ID);
+    }
+
+    @Test
+    void should_throw_content_image_invalid_and_not_save_when_notice_image_unusable() {
+        // given
+        AdminNoticeCreateRequest request = new AdminNoticeCreateRequest("사진 공지", noticeContentWithImage(), null);
+        given(imageUploadAttachmentService.plan(any(), any(), any(), any(), any(), any()))
+                .willThrow(new ContentImageInvalidException());
+
+        // when & then
+        assertThatThrownBy(() -> adminService.createNotice(ADMIN_ID, request))
+                .isInstanceOf(ContentImageInvalidException.class);
+        verify(noticeRepository, never()).save(any());
+    }
+
+    @Test
     void should_create_inactive_notice_when_active_is_false() {
         // given
         AdminNoticeCreateRequest request = new AdminNoticeCreateRequest("임시 저장 공지", noticeContent("아직 게시하지 않습니다."), false);
@@ -2256,10 +2367,10 @@ class AdminServiceTest {
         Notice notice = buildNotice(NOTICE_ID, "점검 안내", noticeContentJson("9월 20일 점검이 진행됩니다."), true);
         AdminNoticeUpdateRequest request =
                 new AdminNoticeUpdateRequest("점검 안내 (수정)", noticeContent("9월 21일로 연기되었습니다."), null);
-        given(noticeRepository.findById(NOTICE_ID)).willReturn(Optional.of(notice));
+        given(noticeRepository.findByIdForUpdate(NOTICE_ID)).willReturn(Optional.of(notice));
 
         // when
-        adminService.updateNotice(NOTICE_ID, request);
+        adminService.updateNotice(ADMIN_ID, NOTICE_ID, request);
 
         // then
         assertThat(notice.getTitle()).isEqualTo("점검 안내 (수정)");
@@ -2267,14 +2378,32 @@ class AdminServiceTest {
     }
 
     @Test
+    void should_sync_notice_images_by_saving_admin_when_content_given_on_update() {
+        // given
+        Notice notice = buildNotice(NOTICE_ID, "점검 안내", noticeContentJson("본문"), true);
+        given(noticeRepository.findByIdForUpdate(NOTICE_ID)).willReturn(Optional.of(notice));
+        AttachmentPlan plan = new AttachmentPlan(ImageUploadTargetType.NOTICE, List.of(), List.of(3L),
+                ContentImageInvalidException::new);
+        given(imageUploadAttachmentService.plan(eq(ImageUploadTargetType.NOTICE), eq(NOTICE_ID),
+                eq(List.of(NOTICE_IMAGE_URL)), eq(UploadPurpose.NOTICE), eq(ADMIN_ID), any())).willReturn(plan);
+        AdminNoticeUpdateRequest request = new AdminNoticeUpdateRequest(null, noticeContentWithImage(), null);
+
+        // when
+        adminService.updateNotice(ADMIN_ID, NOTICE_ID, request);
+
+        // then
+        verify(imageUploadAttachmentService).apply(plan, NOTICE_ID);
+    }
+
+    @Test
     void should_keep_content_when_update_request_content_is_null() {
         // given
         Notice notice = buildNotice(NOTICE_ID, "점검 안내", noticeContentJson("9월 20일 점검이 진행됩니다."), true);
         AdminNoticeUpdateRequest request = new AdminNoticeUpdateRequest("점검 안내 (수정)", null, null);
-        given(noticeRepository.findById(NOTICE_ID)).willReturn(Optional.of(notice));
+        given(noticeRepository.findByIdForUpdate(NOTICE_ID)).willReturn(Optional.of(notice));
 
         // when
-        adminService.updateNotice(NOTICE_ID, request);
+        adminService.updateNotice(ADMIN_ID, NOTICE_ID, request);
 
         // then
         assertThat(notice.getContent()).isEqualTo(noticeContentJson("9월 20일 점검이 진행됩니다."));
@@ -2285,10 +2414,10 @@ class AdminServiceTest {
         // given
         Notice notice = buildNotice(NOTICE_ID, "점검 안내", noticeContentJson("9월 20일 점검이 진행됩니다."), true);
         AdminNoticeUpdateRequest request = new AdminNoticeUpdateRequest(null, contentWithDisallowedNode(), null);
-        given(noticeRepository.findById(NOTICE_ID)).willReturn(Optional.of(notice));
+        given(noticeRepository.findByIdForUpdate(NOTICE_ID)).willReturn(Optional.of(notice));
 
         // when & then
-        assertThatThrownBy(() -> adminService.updateNotice(NOTICE_ID, request))
+        assertThatThrownBy(() -> adminService.updateNotice(ADMIN_ID, NOTICE_ID, request))
                 .isInstanceOf(ContentInvalidFormatException.class)
                 .hasMessage(ErrorCode.CONTENT_INVALID_FORMAT.getMessage());
         assertThat(notice.getContent()).isEqualTo(noticeContentJson("9월 20일 점검이 진행됩니다."));
@@ -2299,10 +2428,10 @@ class AdminServiceTest {
         // given
         Notice notice = buildNotice(NOTICE_ID, "점검 안내", noticeContentJson("9월 20일 점검이 진행됩니다."), false);
         AdminNoticeUpdateRequest request = new AdminNoticeUpdateRequest(null, null, true);
-        given(noticeRepository.findById(NOTICE_ID)).willReturn(Optional.of(notice));
+        given(noticeRepository.findByIdForUpdate(NOTICE_ID)).willReturn(Optional.of(notice));
 
         // when
-        adminService.updateNotice(NOTICE_ID, request);
+        adminService.updateNotice(ADMIN_ID, NOTICE_ID, request);
 
         // then
         assertThat(notice.isActive()).isTrue();
@@ -2313,10 +2442,10 @@ class AdminServiceTest {
         // given
         Notice notice = buildNotice(NOTICE_ID, "점검 안내", noticeContentJson("9월 20일 점검이 진행됩니다."), true);
         AdminNoticeUpdateRequest request = new AdminNoticeUpdateRequest(null, null, false);
-        given(noticeRepository.findById(NOTICE_ID)).willReturn(Optional.of(notice));
+        given(noticeRepository.findByIdForUpdate(NOTICE_ID)).willReturn(Optional.of(notice));
 
         // when
-        adminService.updateNotice(NOTICE_ID, request);
+        adminService.updateNotice(ADMIN_ID, NOTICE_ID, request);
 
         // then
         assertThat(notice.isActive()).isFalse();
@@ -2327,10 +2456,10 @@ class AdminServiceTest {
         // given
         Notice notice = buildNotice(NOTICE_ID, "점검 안내", noticeContentJson("9월 20일 점검이 진행됩니다."), true);
         AdminNoticeUpdateRequest request = new AdminNoticeUpdateRequest("점검 안내 (수정)", null, null);
-        given(noticeRepository.findById(NOTICE_ID)).willReturn(Optional.of(notice));
+        given(noticeRepository.findByIdForUpdate(NOTICE_ID)).willReturn(Optional.of(notice));
 
         // when
-        adminService.updateNotice(NOTICE_ID, request);
+        adminService.updateNotice(ADMIN_ID, NOTICE_ID, request);
 
         // then
         assertThat(notice.isActive()).isTrue();
@@ -2340,10 +2469,10 @@ class AdminServiceTest {
     void should_throw_notice_not_found_when_update_target_does_not_exist() {
         // given
         AdminNoticeUpdateRequest request = new AdminNoticeUpdateRequest("제목", null, null);
-        given(noticeRepository.findById(999L)).willReturn(Optional.empty());
+        given(noticeRepository.findByIdForUpdate(999L)).willReturn(Optional.empty());
 
         // when & then
-        assertThatThrownBy(() -> adminService.updateNotice(999L, request))
+        assertThatThrownBy(() -> adminService.updateNotice(ADMIN_ID, 999L, request))
                 .isInstanceOf(NoticeNotFoundException.class);
     }
 
@@ -2355,19 +2484,20 @@ class AdminServiceTest {
     void should_delete_notice_when_valid_id_given() {
         // given
         Notice notice = buildNotice(NOTICE_ID, "점검 안내", noticeContentJson("9월 20일 점검이 진행됩니다."), true);
-        given(noticeRepository.findById(NOTICE_ID)).willReturn(Optional.of(notice));
+        given(noticeRepository.findByIdForUpdate(NOTICE_ID)).willReturn(Optional.of(notice));
 
         // when
         adminService.deleteNotice(NOTICE_ID);
 
         // then
+        verify(imageUploadAttachmentService).releaseAll(ImageUploadTargetType.NOTICE, NOTICE_ID);
         verify(noticeRepository).delete(notice);
     }
 
     @Test
     void should_throw_notice_not_found_when_delete_target_does_not_exist() {
         // given
-        given(noticeRepository.findById(999L)).willReturn(Optional.empty());
+        given(noticeRepository.findByIdForUpdate(999L)).willReturn(Optional.empty());
 
         // when & then
         assertThatThrownBy(() -> adminService.deleteNotice(999L))
@@ -2779,5 +2909,36 @@ class AdminServiceTest {
 
         // then
         verify(withdrawalService).withdraw(USER_ID);
+    }
+
+    // -------------------------------------------------------------------------
+    // deleteUserProfileImage
+    // -------------------------------------------------------------------------
+
+    @Test
+    void should_remove_profile_image_when_admin_deletes_user_profile_image() {
+        // given
+        User user = User.builder().id(USER_ID).role(UserRole.USER).status(UserStatus.SUSPENDED)
+                .provider("google").providerId("google-1").build();
+        given(userRepository.findByIdForUpdate(USER_ID)).willReturn(Optional.of(user));
+
+        // when
+        adminService.deleteUserProfileImage(USER_ID);
+
+        // then
+        verify(profileImageService).remove(user);
+    }
+
+    @Test
+    void should_throw_user_not_found_when_admin_deletes_profile_image_of_withdrawn_user() {
+        // given
+        User user = User.builder().id(USER_ID).role(UserRole.USER).status(UserStatus.INACTIVE)
+                .provider("google").providerId("withdrawn:10").build();
+        given(userRepository.findByIdForUpdate(USER_ID)).willReturn(Optional.of(user));
+
+        // when & then
+        assertThatThrownBy(() -> adminService.deleteUserProfileImage(USER_ID))
+                .isInstanceOf(UserNotFoundException.class);
+        verify(profileImageService, never()).remove(any());
     }
 }

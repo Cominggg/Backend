@@ -17,6 +17,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.Coming.Backend.concert.exception.ConcertPosterInvalidException;
 import com.Coming.Backend.admin.dto.AdminArtistCollectRequest;
 import com.Coming.Backend.admin.dto.AdminArtistDetailResponse;
 import com.Coming.Backend.admin.dto.AdminArtistSearchResult;
@@ -289,7 +290,7 @@ class AdminControllerTest {
                     "venueName": "올림픽공원 체조경기장"
                 }
                 """;
-        given(adminService.createConcert(any(AdminConcertCreateRequest.class)))
+        given(adminService.createConcert(any(), any(AdminConcertCreateRequest.class)))
                 .willReturn(new AdminConcertCreateResponse(CONCERT_ID));
 
         // when & then
@@ -370,7 +371,7 @@ class AdminControllerTest {
                     "endDate": "2025-10-31"
                 }
                 """;
-        willDoNothing().given(adminService).updateConcert(eq(CONCERT_ID), any(AdminConcertUpdateRequest.class));
+        willDoNothing().given(adminService).updateConcert(any(), eq(CONCERT_ID), any(AdminConcertUpdateRequest.class));
 
         // when & then
         mockMvc.perform(put("/api/admin/concerts/{id}", CONCERT_ID)
@@ -388,7 +389,7 @@ class AdminControllerTest {
                 }
                 """;
         willThrow(new ConcertNotFoundException())
-                .given(adminService).updateConcert(eq(999L), any(AdminConcertUpdateRequest.class));
+                .given(adminService).updateConcert(any(), eq(999L), any(AdminConcertUpdateRequest.class));
 
         // when & then
         mockMvc.perform(put("/api/admin/concerts/{id}", 999L)
@@ -1007,7 +1008,7 @@ class AdminControllerTest {
                     "title": "점검 안내 (수정)"
                 }
                 """;
-        willDoNothing().given(adminService).updateNotice(eq(NOTICE_ID), any(AdminNoticeUpdateRequest.class));
+        willDoNothing().given(adminService).updateNotice(any(), eq(NOTICE_ID), any(AdminNoticeUpdateRequest.class));
 
         // when & then
         mockMvc.perform(patch("/api/admin/notices/{id}", NOTICE_ID)
@@ -1025,7 +1026,7 @@ class AdminControllerTest {
                 }
                 """;
         willThrow(new NoticeNotFoundException())
-                .given(adminService).updateNotice(eq(999L), any(AdminNoticeUpdateRequest.class));
+                .given(adminService).updateNotice(any(), eq(999L), any(AdminNoticeUpdateRequest.class));
 
         // when & then
         mockMvc.perform(patch("/api/admin/notices/{id}", 999L)
@@ -1245,7 +1246,7 @@ class AdminControllerTest {
     @Test
     void should_return_200_with_users_when_search_users() throws Exception {
         // given
-        AdminUserListItemResponse user = new AdminUserListItemResponse(USER_ID, "iu@example.com", "아이유팬", "kakao",
+        AdminUserListItemResponse user = new AdminUserListItemResponse(USER_ID, "iu@example.com", "아이유팬", null, "kakao",
                 UserRole.USER, UserStatus.SUSPENDED, LocalDateTime.of(2026, 11, 5, 12, 0, 0), ReportReason.SPAM, "2026-10-01");
         given(adminService.searchUsers(eq("아이유"), any(Pageable.class)))
                 .willReturn(new PageResponse<>(List.of(user), 0, 20, 1, 1));
@@ -1327,5 +1328,40 @@ class AdminControllerTest {
 
         // then
         verify(adminService).withdrawUser(USER_ID);
+    }
+
+    @Test
+    void should_return_204_when_delete_user_profile_image() throws Exception {
+        // when
+        mockMvc.perform(delete("/api/admin/users/{id}/profile-image", USER_ID))
+                .andExpect(status().isNoContent());
+
+        // then
+        verify(adminService).deleteUserProfileImage(USER_ID);
+    }
+
+    @Test
+    void should_return_404_when_delete_profile_image_of_withdrawn_user() throws Exception {
+        // given
+        willThrow(new UserNotFoundException()).given(adminService).deleteUserProfileImage(USER_ID);
+
+        // when & then
+        mockMvc.perform(delete("/api/admin/users/{id}/profile-image", USER_ID))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("USER_NOT_FOUND"));
+    }
+
+    @Test
+    void should_return_400_when_concert_poster_url_is_unusable_on_update() throws Exception {
+        // given
+        willThrow(new ConcertPosterInvalidException())
+                .given(adminService).updateConcert(any(), eq(CONCERT_ID), any(AdminConcertUpdateRequest.class));
+
+        // when & then
+        mockMvc.perform(put("/api/admin/concerts/{id}", CONCERT_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"posterUrl\":\"https://ticket.example.com/a.jpg\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("CONCERT_POSTER_INVALID"));
     }
 }

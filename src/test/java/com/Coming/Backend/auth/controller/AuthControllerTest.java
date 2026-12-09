@@ -8,9 +8,11 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willDoNothing;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -19,6 +21,8 @@ import com.Coming.Backend.auth.dto.AppLogoutRequest;
 import com.Coming.Backend.auth.dto.AppRefreshRequest;
 import com.Coming.Backend.auth.dto.MarketingUpdateRequest;
 import com.Coming.Backend.auth.dto.MeResponse;
+import com.Coming.Backend.auth.dto.ProfileImageUpdateRequest;
+import com.Coming.Backend.auth.exception.ProfileImageInvalidException;
 import com.Coming.Backend.auth.dto.NicknameCheckResponse;
 import com.Coming.Backend.auth.dto.RegisterRequest;
 import com.Coming.Backend.auth.dto.TokenPair;
@@ -89,13 +93,69 @@ class AuthControllerTest {
     @Test
     void should_return_200_with_agreed_marketing_field_when_get_me() throws Exception {
         // given
-        given(authService.getMe(USER_ID)).willReturn(new MeResponse(USER_ID, "테스터", 1993, "USER", true));
+        given(authService.getMe(USER_ID)).willReturn(new MeResponse(USER_ID, "테스터", 1993, "USER", true, null, false));
 
         // when & then
         mockMvc.perform(get("/api/auth/me").accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(USER_ID))
                 .andExpect(jsonPath("$.agreedMarketing").value(true));
+    }
+
+    // -------------------------------------------------------------------------
+    // PUT·DELETE /api/auth/me/profile-image
+    // -------------------------------------------------------------------------
+
+    @Test
+    void should_return_200_with_profile_image_url_when_update_profile_image() throws Exception {
+        // given
+        String url = "https://img.comingg.com/profiles/2026/12/a.webp";
+        given(authService.updateProfileImage(USER_ID, url))
+                .willReturn(new MeResponse(USER_ID, "테스터", 1993, "USER", true, url, true));
+
+        // when & then
+        mockMvc.perform(put("/api/auth/me/profile-image")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new ProfileImageUpdateRequest(url))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.profileImageUrl").value(url))
+                .andExpect(jsonPath("$.imageUploadEnabled").value(true));
+    }
+
+    @Test
+    void should_return_400_when_profile_image_url_is_blank() throws Exception {
+        // when & then
+        mockMvc.perform(put("/api/auth/me/profile-image")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"imageUrl\":\" \"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+        verifyNoInteractions(authService);
+    }
+
+    @Test
+    void should_return_400_when_profile_image_upload_unusable() throws Exception {
+        // given
+        given(authService.updateProfileImage(eq(USER_ID), any())).willThrow(new ProfileImageInvalidException());
+
+        // when & then
+        mockMvc.perform(put("/api/auth/me/profile-image")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new ProfileImageUpdateRequest("https://evil.example/a.webp"))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("PROFILE_IMAGE_INVALID"));
+    }
+
+    @Test
+    void should_return_200_with_null_profile_image_url_when_delete_profile_image() throws Exception {
+        // given
+        given(authService.deleteProfileImage(USER_ID))
+                .willReturn(new MeResponse(USER_ID, "테스터", 1993, "USER", true, null, false));
+
+        // when & then
+        mockMvc.perform(delete("/api/auth/me/profile-image"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.profileImageUrl").doesNotExist());
     }
 
     // -------------------------------------------------------------------------

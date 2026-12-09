@@ -15,6 +15,7 @@ import com.Coming.Backend.upload.exception.UploadContentTypeNotAllowedException;
 import com.Coming.Backend.upload.exception.UploadForbiddenException;
 import com.Coming.Backend.upload.exception.UploadLimitExceededException;
 import com.Coming.Backend.upload.exception.UploadNotFoundException;
+import com.Coming.Backend.upload.exception.UploadNotOpenException;
 import com.Coming.Backend.upload.exception.UploadObjectMissingException;
 import com.Coming.Backend.upload.exception.UploadSizeExceededException;
 import com.Coming.Backend.upload.repository.ImageUploadRepository;
@@ -54,12 +55,14 @@ public class ImageUploadService {
     private final UserStatusValidator userStatusValidator;
     private final ImageStorage imageStorage;
     private final ImageMetadataStripper imageMetadataStripper;
+    private final UserUploadOpenPolicy userUploadOpenPolicy;
 
     /**
      * 업로드 기록을 PENDING으로 만들고 스테이징 키에 대한 presigned PUT URL을 발급한다. 객체 키는 서버가 정하고,
      * URL에는 Content-Type과 size(정확한 바이트 수)를 Content-Length로 서명한다.
      *
      * @throws UploadForbiddenException             ADMIN 전용 purpose를 일반 회원이 요청한 경우
+     * @throws UploadNotOpenException               공개 시각 전에 회원 사진(PROFILE·POST)을 요청한 경우
      * @throws UploadContentTypeNotAllowedException contentType이 허용 형식이 아닌 경우
      * @throws UploadSizeExceededException          size가 purpose별 상한을 넘는 경우
      * @throws UploadLimitExceededException         최근 24시간 발급 건수가 한도에 이른 경우
@@ -70,6 +73,9 @@ public class ImageUploadService {
         UploadPurpose purpose = request.purpose();
         if (purpose.isAdminOnly() && !isAdmin(userId)) {
             throw new UploadForbiddenException();
+        }
+        if (!purpose.isAdminOnly() && !userUploadOpenPolicy.isOpen()) {
+            throw new UploadNotOpenException();
         }
         ImageContentType contentType = ImageContentType.fromMimeType(request.contentType())
                 .orElseThrow(UploadContentTypeNotAllowedException::new);

@@ -127,6 +127,10 @@ r2:
   bucket: ${R2_BUCKET}
   public-base-url: ${IMAGE_PUBLIC_BASE_URL}
 
+# 회원 사진 업로드(PROFILE·POST) 공개 시각. Asia/Seoul 기준. 바꾸려면 값 변경 후 재배포 (image-policy.md "공개 순서")
+image:
+  user-upload-open-at: ${IMAGE_USER_UPLOAD_OPEN_AT:2027-01-09T00:00:00}
+
 rate-limit:
   capacity: 20
   refill-tokens: 10

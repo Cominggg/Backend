@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.Coming.Backend.upload.entity.ImageUpload;
 import com.Coming.Backend.upload.entity.ImageUploadStatus;
+import com.Coming.Backend.upload.entity.ImageUploadTargetType;
 import com.Coming.Backend.upload.entity.UploadPurpose;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -87,13 +88,15 @@ class ImageUploadRepositoryTest {
         ImageUpload upload = save(USER_ID, ImageUploadStatus.COMPLETED);
 
         // when
-        int updated = imageUploadRepository.markAttached(upload.getId(), LocalDateTime.now());
+        int updated = imageUploadRepository.markAttached(upload.getId(), ImageUploadTargetType.POST, 10L, LocalDateTime.now());
 
         // then
         ImageUpload found = reload(upload);
         assertThat(updated).isEqualTo(1);
         assertThat(found.getStatus()).isEqualTo(ImageUploadStatus.ATTACHED);
         assertThat(found.getAttachedAt()).isNotNull();
+        assertThat(found.getTargetType()).isEqualTo(ImageUploadTargetType.POST);
+        assertThat(found.getTargetId()).isEqualTo(10L);
     }
 
     @Test
@@ -102,10 +105,29 @@ class ImageUploadRepositoryTest {
         ImageUpload upload = save(USER_ID, ImageUploadStatus.ATTACHED);
 
         // when
-        int updated = imageUploadRepository.markAttached(upload.getId(), LocalDateTime.now());
+        int updated = imageUploadRepository.markAttached(upload.getId(), ImageUploadTargetType.POST, 10L, LocalDateTime.now());
 
         // then
         assertThat(updated).isZero();
+    }
+
+    @Test
+    void should_find_only_uploads_attached_to_target() {
+        // given
+        ImageUpload attached = save(USER_ID, ImageUploadStatus.ATTACHED);
+        imageUploadRepository.markAttached(save(USER_ID, ImageUploadStatus.COMPLETED).getId(),
+                ImageUploadTargetType.POST, 11L, LocalDateTime.now());
+        ImageUpload completed = save(USER_ID, ImageUploadStatus.COMPLETED);
+        imageUploadRepository.markAttached(completed.getId(), ImageUploadTargetType.POST, 10L, LocalDateTime.now());
+        entityManager.clear();
+
+        // when
+        List<ImageUpload> found = imageUploadRepository.findByTargetTypeAndTargetIdAndStatus(
+                ImageUploadTargetType.POST, 10L, ImageUploadStatus.ATTACHED);
+
+        // then
+        assertThat(found).extracting(ImageUpload::getId).containsExactly(completed.getId())
+                .doesNotContain(attached.getId());
     }
 
     @Test

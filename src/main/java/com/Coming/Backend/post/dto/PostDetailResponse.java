@@ -8,6 +8,8 @@ import java.util.List;
 public record PostDetailResponse(
         Long id,
         String authorNickname,
+        // 작성자 프로필 사진 URL. 사진이 없거나 탈퇴 회원이면 null
+        String authorProfileImageUrl,
         PostCategory category,
         String title,
         Object content,

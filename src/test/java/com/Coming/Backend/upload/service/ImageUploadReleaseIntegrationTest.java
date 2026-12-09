@@ -1,18 +1,16 @@
 package com.Coming.Backend.upload.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 import com.Coming.Backend.upload.entity.ImageUpload;
 import com.Coming.Backend.upload.entity.ImageUploadStatus;
+import com.Coming.Backend.upload.entity.ImageUploadTargetType;
 import com.Coming.Backend.upload.entity.UploadPurpose;
 import com.Coming.Backend.upload.repository.ImageUploadRepository;
 import com.Coming.Backend.upload.storage.ImageStorage;
-import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -28,7 +26,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @SpringBootTest
 class ImageUploadReleaseIntegrationTest {
 
-    private static final String URL_PREFIX = "https://img.test/";
+    private static final Long POST_ID = 987654321L;
 
     @Autowired
     private ImageUploadAttachmentService imageUploadAttachmentService;
@@ -53,11 +51,10 @@ class ImageUploadReleaseIntegrationTest {
     void should_delete_object_and_record_after_commit_when_attached_upload_released() {
         // given
         ImageUpload upload = saveAttached();
-        given(imageStorage.objectKeyOf(URL_PREFIX + objectKey)).willReturn(Optional.of(objectKey));
 
         // when
         transactionTemplate.executeWithoutResult(status ->
-                imageUploadAttachmentService.release(List.of(URL_PREFIX + objectKey)));
+                imageUploadAttachmentService.releaseAll(ImageUploadTargetType.POST, POST_ID));
 
         // then
         verify(imageStorage).delete(objectKey);
@@ -68,11 +65,10 @@ class ImageUploadReleaseIntegrationTest {
     void should_keep_attached_and_not_delete_object_when_domain_transaction_rolls_back() {
         // given
         ImageUpload upload = saveAttached();
-        given(imageStorage.objectKeyOf(URL_PREFIX + objectKey)).willReturn(Optional.of(objectKey));
 
         // when
         transactionTemplate.executeWithoutResult(status -> {
-            imageUploadAttachmentService.release(List.of(URL_PREFIX + objectKey));
+            imageUploadAttachmentService.releaseAll(ImageUploadTargetType.POST, POST_ID);
             status.setRollbackOnly();
         });
 
@@ -86,12 +82,11 @@ class ImageUploadReleaseIntegrationTest {
     void should_leave_deleting_record_for_batch_when_object_deletion_fails_after_commit() {
         // given
         ImageUpload upload = saveAttached();
-        given(imageStorage.objectKeyOf(URL_PREFIX + objectKey)).willReturn(Optional.of(objectKey));
         willThrow(new RuntimeException("R2 unavailable")).given(imageStorage).delete(objectKey);
 
         // when
         transactionTemplate.executeWithoutResult(status ->
-                imageUploadAttachmentService.release(List.of(URL_PREFIX + objectKey)));
+                imageUploadAttachmentService.releaseAll(ImageUploadTargetType.POST, POST_ID));
 
         // then
         assertThat(imageUploadRepository.findById(upload.getId()))
@@ -105,6 +100,8 @@ class ImageUploadReleaseIntegrationTest {
                 .objectKey(objectKey)
                 .contentType("image/webp")
                 .status(ImageUploadStatus.ATTACHED)
+                .targetType(ImageUploadTargetType.POST)
+                .targetId(POST_ID)
                 .build());
     }
 }
