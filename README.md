@@ -198,11 +198,13 @@ Claude Code 에이전트·스킬로 이슈부터 PR까지 진행합니다.
 | 리뷰 | `/be-review`, [`security-reviewer`](.claude/agents/security-reviewer.md) 에이전트(auth 변경 시), `/simplify` |
 | PR | `/commit`, `/pr`, `/sync-docs` |
 
-에이전트 두 개는 이 레포의 [`.claude/agents/`](.claude/agents/)에 있고, 스킬은 작성자의 전역 Claude Code 스킬(`/simplify`는 기본 제공)이라 레포에 포함되어 있지 않습니다. 작업 흐름, 병렬 실행 규칙, 훅, 리뷰 체크리스트는 [`CLAUDE.md`](CLAUDE.md)와 [`.claude/`](.claude/)에 있습니다.
+작업 흐름, 병렬 실행 규칙, 훅, 리뷰 체크리스트는 [`CLAUDE.md`](CLAUDE.md)와 [`.claude/`](.claude/)에 있습니다.
 
-**사용 플러그인**: [Ponytail](https://github.com/DietrichGebert/ponytail) — 가장 단순한 해법을 쓰도록 하는 모드. [`.claude/settings.json`](.claude/settings.json)에서 적용 중입니다.
+### 사용 플러그인
 
-**레포 간 작업**: 여러 레포에 걸친 변경은 Specification 레포의 조율 세션이 G0(기획)·G1(계약)·G2(결과)·G3(배포) 게이트로 진행하고, 레포별 구현·리뷰·PR은 워크트리마다 분리된 워커가 맡습니다. 이 레포의 [`orca.yaml`](orca.yaml)이 워커 워크트리의 환경(`.env`)을 준비합니다.
+| 플러그인 | 용도 |
+|---|---|
+| [Ponytail](https://github.com/DietrichGebert/ponytail) | 가장 단순한 해법을 택하는 코딩 모드 |
 
 ## 관련 레포지토리
 
