@@ -48,7 +48,7 @@
 
 | 도메인 | 주요 기능 |
 |--------|-----------|
-| `auth` | OAuth2 로그인(Google/Kakao), JWT 발급·재발급, Redis 블랙리스트 로그아웃 |
+| `auth` | OAuth2 로그인(웹 Google/Kakao, 앱 Google/Kakao/Apple SDK 토큰 검증), JWT 발급·재발급, Redis 블랙리스트 로그아웃 |
 | `artist` | 아티스트 조회, 팔로우 |
 | `concert` | 공연 조회, 예매 링크, 셋리스트, 인기순 정렬, 별점 등록 |
 | `calendar` | 사용자 공연 캘린더 등록/조회 |
@@ -60,9 +60,10 @@
 | `policy` | 약관·개인정보처리방침 버전 관리, 개정 시 Spring Batch 기반 안내 메일 발송 |
 | `user` | 마이페이지 (다가오는 공연, 관람 이력, 내 문의) |
 | `inquiry` | 문의 등록·조회, 이벤트 기반 알림 |
+| `upload` | 이미지 업로드(R2 presigned URL), 미연결 업로드 정리 |
 | `admin` | 관리자 전용 기능 (아티스트·공연·공지·문의·신고 관리, 데이터 파이프라인 수집 요청) |
 
-**인증 정책**: Access Token 30분(`Authorization: Bearer`), Refresh Token 7일(HttpOnly Cookie), 로그아웃 시 Redis 블랙리스트 등록.
+**인증 정책**: Access Token 30분(`Authorization: Bearer`), Refresh Token 7일(웹은 HttpOnly Cookie, 앱은 전용 엔드포인트 바디), 로그아웃 시 Redis 블랙리스트 등록.
 
 **공통 응답 형식**
 
@@ -78,7 +79,7 @@
 
 ## ERD
 
-Flyway V1–V40 적용 기준 27개 테이블(Spring Batch 메타 테이블 제외). FK는 대부분 DB 제약 없이 애플리케이션 레벨에서 관리하는 논리적 참조이며, 별점·신고·문의·멘션 태그는 `target_type + target_id` 다형 참조를 사용한다.
+Flyway V1–V50 적용 기준 ERD(Spring Batch 메타 테이블 제외). FK는 대부분 DB 제약 없이 애플리케이션 레벨에서 관리하는 논리적 참조이며, 별점·신고·문의·멘션 태그는 `target_type + target_id` 다형 참조를 사용한다.
 
 <p align="center">
   <a href=".github/erd.png"><img src=".github/erd.png" alt="ERD" width="100%" /></a>
@@ -93,7 +94,7 @@ Claude Code 에이전트·스킬·훅으로 이슈부터 PR까지 진행합니�
 ### 흐름
 
 ```
-/issue → /plan-issue → 구현 → write-tests → /be-review (+ security-reviewer) → /simplify → /commit → /pr → /sync-docs
+/issue → /plan-issue → 구현 → write-tests → /commit(단위 반복) → /be-review (+ security-reviewer) → /simplify → /pr → /sync-docs
 ```
 
 | 단계 | 도구 | 하는 일 |
@@ -102,10 +103,10 @@ Claude Code 에이전트·스킬·훅으로 이슈부터 PR까지 진행합니�
 | 계획 | `/plan-issue` | 이슈 체크리스트를 코드 현황과 대조하고, 남은 작업을 커밋 단위로 순서화 (마이그레이션 → Entity/Repository → Service → Controller) |
 | 구현 | 메인 세션 | 클래스 단위 구현 |
 | 테스트 작성 | `write-tests` 에이전트 | 클래스 구현 직후 테스트 작성, `./gradlew test`로 통과 확인 |
-| 리뷰 | `/be-review` | DDD 레이어·SOLID·테스트 커버리지·API 스펙 검토 — 🔴 critical 0건이어야 커밋 |
+| 리뷰 | `/be-review` | 브랜치 전체(PR 전 1회) DDD 레이어·SOLID·테스트 커버리지·API 스펙 검토 — 🔴 critical 0건이어야 PR |
 | 보안 리뷰 | `security-reviewer` 에이전트 | auth 관련 변경(JWT, OAuth2, Redis 토큰 처리) 시 추가 검토 |
 | 정리 | `/simplify` | 변경 코드의 중복·불필요한 복잡도 정리 |
-| 커밋·PR | `/commit`, `/pr` | 컨벤션(`[{type}] 요약`)에 맞춘 커밋·PR 작성 |
+| 커밋·PR | `/commit`, `/pr` | 커밋은 클래스 단위 구현·테스트 통과 후 반복, PR은 리뷰 통과 후. 컨벤션(`[{type}] 요약`)에 맞춘 커밋·PR 작성 |
 | 명세 동기화 | `/sync-docs` | 변경 사항을 `Cominggg/Specification` 명세 문서에 반영 |
 
 두 에이전트는 이 레포의 [`.claude/agents/`](.claude/agents/)에 포함돼 있습니다. `/issue`, `/plan-issue`, `/be-review`, `/commit`, `/pr`, `/sync-docs`는 작성자의 전역 Claude Code 스킬이고, `/simplify`는 Claude Code 기본 제공 스킬이라 레포에는 없습니다.
@@ -125,7 +126,7 @@ Claude Code 에이전트·스킬·훅으로 이슈부터 PR까지 진행합니�
 
 ### 코드 리뷰
 
-`/be-review` 체크리스트는 심각도(🔴/🟡/🔵)별로 나뉘며, 커밋을 막는 🔴 critical 기준은 다음과 같습니다.
+`/be-review` 체크리스트는 심각도(🔴/🟡/🔵)별로 나뉘며, PR을 막는 🔴 critical 기준은 다음과 같습니다.
 
 - **DDD 레이어**: Controller에 비즈니스 로직 금지, Entity를 응답 타입으로 직접 반환 금지
 - **캡슐화**: Entity에 `@Setter`·`@Data`, `public` 필드 금지
@@ -169,6 +170,8 @@ open -a Docker && docker start redis   # Docker 데몬이 꺼져 있으면 먼�
 > IMAGE_PUBLIC_BASE_URL=https://img.local.test
 > ```
 
+웹 화면 QA처럼 고정 개발 서버와 포트가 겹치면 QA 서버를 18080으로 띄웁니다: `caffeinate -i ./gradlew bootRun --args='--server.port=18080'`. 로컬 CORS 허용 Origin은 `CORS_ALLOWED_ORIGINS` 환경 변수로만 정해지므로, 웹 QA 포트(15173)를 쓰려면 `.env`에 `CORS_ALLOWED_ORIGINS=http://localhost:3000,http://localhost:15173`을 추가합니다.
+
 ## 테스트
 
 ```bash
@@ -200,9 +203,9 @@ open -a Docker && docker start redis   # Docker 데몬이 꺼져 있으면 먼�
 | 항목 | 내용 |
 |------|------|
 | 개발 기간 | 2026-05 ~ (진행 중) |
-| 도메인 수 | 13개 (auth / artist / concert / calendar / release / rating / post / report / notice / policy / user / inquiry / admin) |
-| DB 마이그레이션 | 40개 (Flyway) |
-| 연동 레포 | 4개 (Backend / Frontend / Data / Specification) |
+| 도메인 수 | 14개 (auth / artist / concert / calendar / release / rating / post / report / notice / policy / user / inquiry / upload / admin) |
+| DB 마이그레이션 | 50개 (Flyway) |
+| 연동 레포 | 5개 (Backend / Frontend / App / Data / Specification) |
 
 ---
 

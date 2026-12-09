@@ -33,6 +33,7 @@ com.Coming.Backend
 ├── user/          # 마이페이지 (다가오는 공연, 관람 이력, 내 문의)
 ├── inquiry/       # 문의
 ├── upload/        # 이미지 업로드 (R2 presigned URL, 미연결 업로드 정리)
+├── app/           # 앱 최소 버전 조회
 ├── admin/         # 관리자
 └── common/
     ├── config/    # Security, Redis, CORS 설정
@@ -57,6 +58,7 @@ com.Coming.Backend
 > 로컬 실행 전 PostgreSQL(Homebrew 서비스)과 Redis(Docker)가 구동 중이어야 한다.
 > - PostgreSQL: `brew services start postgresql@18`
 > - Redis: `docker start redis` (Docker 데몬이 꺼져 있으면 `open -a Docker`로 먼저 기동)
+> - 환경 변수는 루트 `.env`를 `build.gradle`이 `bootRun`·`test`에 주입한다 (gitignore 대상)
 > - Redis 미기동 시 증상: 연결 실패가 Bean 생성 예외로 나타나 원인이 바로 드러나지 않으니 주의
 
 ## 로컬 모니터링 / 부하 테스트
@@ -67,6 +69,15 @@ com.Coming.Backend
 
 - `application-local.yaml`은 gitignore 대상이며, 프로젝트 훅(`.claude/hooks/guard_files.py`)이 시크릿 파일(`.env*`(`.env.example` 제외)·`application-local*`·`application-secret*`·`credentials*`·`*.secret(s)`)의 Read/Write/Edit/Grep 및 Bash 명령 내 접근을 자동 차단한다. 이 파일 수정이 필요하면 Claude가 직접 편집할 수 없으니, 추가할 내용을 알려주고 사용자가 직접 추가하도록 요청한다.
 - 같은 훅이 git에 커밋된 Flyway 마이그레이션(`db/migration/V*.sql`)의 수정도 차단한다 (checksum 불일치 방지). 스키마 변경은 항상 새 버전 파일로 추가한다.
+
+## Orca 워커로 일할 때
+
+- 할당된 워크트리에서만 작업한다. 메인 체크아웃(`~/Coming/Backend`)은 건드리지 않는다
+- 로컬 설정 파일(`.env`)은 `orca.yaml`의 setup이 워크트리로 복사한다. 직접 읽거나 복사하지 않는다
+- QA 서버는 고정 세션 서버(8080)와 겹치지 않게 18080으로 띄운다 (웹 QA 포트는 15173): `caffeinate -i ./gradlew bootRun --args='--server.port=18080'`
+- 로컬 CORS 허용 Origin은 환경 변수 `CORS_ALLOWED_ORIGINS`(기본 `http://localhost:3000`)로만 정해진다. 웹 QA(15173)를 하려면 사용자가 `.env`에 `CORS_ALLOWED_ORIGINS=http://localhost:3000,http://localhost:15173`을 추가해야 한다
+- 오래 걸리는 빌드·테스트·QA는 `caffeinate -i`로 감싼다 (절전으로 끊기지 않게)
+- 기능 브랜치 push만 `.claude/settings.json`이 허용한다. force push, `main`·`develop` 직접 push는 거부된다
 
 ## 명세 위치 (Cominggg/Specification)
 
