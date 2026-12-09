@@ -9,6 +9,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
@@ -35,7 +36,10 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.Map;
 import java.util.Optional;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
@@ -74,6 +78,14 @@ class ImageUploadServiceTest {
 
     @Mock
     private ImageMetadataStripper imageMetadataStripper;
+
+    @Mock
+    private UserUploadOpenPolicy userUploadOpenPolicy;
+
+    @BeforeEach
+    void setUp() {
+        lenient().when(userUploadOpenPolicy.isOpen()).thenReturn(true);
+    }
 
     // -------------------------------------------------------------------------
     // create
@@ -137,6 +149,38 @@ class ImageUploadServiceTest {
                 .isInstanceOf(BusinessException.class)
                 .hasMessage(ErrorCode.FORBIDDEN.getMessage());
         verify(imageUploadRepository, never()).save(any());
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = UploadPurpose.class, names = {"PROFILE", "POST"})
+    void should_throw_upload_not_open_when_member_photo_requested_before_open_time(UploadPurpose purpose) {
+        // given
+        UploadCreateRequest request = new UploadCreateRequest(purpose, "image/webp", 1000L);
+        given(userUploadOpenPolicy.isOpen()).willReturn(false);
+
+        // when & then
+        assertThatThrownBy(() -> imageUploadService.create(USER_ID, request))
+                .isInstanceOf(BusinessException.class)
+                .hasMessage(ErrorCode.UPLOAD_NOT_OPEN.getMessage());
+        verify(imageUploadRepository, never()).save(any());
+    }
+
+    @Test
+    void should_issue_admin_upload_when_member_photo_not_open_yet() {
+        // given
+        UploadCreateRequest request = new UploadCreateRequest(UploadPurpose.NOTICE, "image/png", 1000L);
+        lenient().when(userUploadOpenPolicy.isOpen()).thenReturn(false);
+        given(userRepository.findById(USER_ID)).willReturn(Optional.of(user(UserRole.ADMIN)));
+        given(imageUploadRepository.countByUserIdAndCreatedAtAfter(eq(USER_ID), any())).willReturn(0L);
+        given(imageUploadRepository.save(any(ImageUpload.class))).willAnswer(invocation -> withId(invocation.getArgument(0)));
+        given(imageStorage.presignPut(anyString(), anyString(), anyLong(), any()))
+                .willReturn(new PresignedUpload("https://r2.example/put", Instant.now()));
+
+        // when
+        UploadCreateResponse response = imageUploadService.create(USER_ID, request);
+
+        // then
+        assertThat(response.uploadId()).isEqualTo(UPLOAD_ID);
     }
 
     @Test

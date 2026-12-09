@@ -41,15 +41,19 @@ import com.Coming.Backend.artist.entity.Artist;
 import com.Coming.Backend.artist.entity.ArtistAlias;
 import com.Coming.Backend.artist.entity.ArtistUrl;
 import com.Coming.Backend.auth.entity.UserStatus;
+import com.Coming.Backend.auth.exception.UserNotFoundException;
+import com.Coming.Backend.auth.service.ProfileImageService;
 import com.Coming.Backend.auth.service.SuspensionService;
 import com.Coming.Backend.auth.service.WithdrawalService;
 import com.Coming.Backend.common.util.LikeEscapeUtils;
 import com.Coming.Backend.common.util.TiptapContentCodec;
+import com.Coming.Backend.common.util.TiptapContentCodec.SanitizedContent;
 import com.Coming.Backend.concert.dto.ArtistSummary;
 import com.Coming.Backend.artist.exception.ArtistNotFoundException;
 import com.Coming.Backend.artist.repository.ArtistAliasRepository;
 import com.Coming.Backend.artist.repository.ArtistRepository;
 import com.Coming.Backend.artist.repository.ArtistUrlRepository;
+import com.Coming.Backend.common.exception.ContentImageInvalidException;
 import com.Coming.Backend.common.exception.InvalidInputException;
 import com.Coming.Backend.auth.entity.User;
 import com.Coming.Backend.auth.repository.UserRepository;
@@ -64,12 +68,11 @@ import com.Coming.Backend.concert.exception.ConcertArtistAlreadyExistsException;
 import com.Coming.Backend.concert.exception.ConcertArtistNotFoundException;
 import com.Coming.Backend.concert.exception.ConcertIsPendingException;
 import com.Coming.Backend.concert.exception.ConcertNotFoundException;
+import com.Coming.Backend.concert.exception.ConcertPosterInvalidException;
 import com.Coming.Backend.concert.exception.ConcertNotPendingException;
-import com.Coming.Backend.concert.entity.ConcertImage;
 import com.Coming.Backend.concert.repository.ConcertArtistCandidateRepository;
 import com.Coming.Backend.concert.repository.ConcertArtistRepository;
 import com.Coming.Backend.concert.repository.ConcertBookingLinkRepository;
-import com.Coming.Backend.concert.repository.ConcertImageRepository;
 import com.Coming.Backend.concert.repository.ConcertRepository;
 import com.Coming.Backend.inquiry.entity.Inquiry;
 import com.Coming.Backend.inquiry.entity.InquiryStatus;
@@ -80,6 +83,10 @@ import com.Coming.Backend.inquiry.repository.InquiryRepository;
 import com.Coming.Backend.notice.entity.Notice;
 import com.Coming.Backend.notice.exception.NoticeNotFoundException;
 import com.Coming.Backend.notice.repository.NoticeRepository;
+import com.Coming.Backend.upload.entity.ImageUploadTargetType;
+import com.Coming.Backend.upload.entity.UploadPurpose;
+import com.Coming.Backend.upload.service.ImageUploadAttachmentService;
+import com.Coming.Backend.upload.service.ImageUploadAttachmentService.AttachmentPlan;
 import com.Coming.Backend.post.entity.Comment;
 import com.Coming.Backend.post.entity.Post;
 import com.Coming.Backend.post.repository.CommentRepository;
@@ -113,6 +120,9 @@ import java.util.stream.Collectors;
 @Transactional(readOnly = true)
 public class AdminService {
 
+    /** 공연 포스터 객체 키 접두어. 기록 없는 Data 포스터를 직접 지울 때 이 아래만 지운다. */
+    private static final String POSTER_KEY_PREFIX = "concerts/posters/";
+
     private final ArtistRepository artistRepository;
     private final ArtistAliasRepository artistAliasRepository;
     private final ArtistUrlRepository artistUrlRepository;
@@ -130,9 +140,10 @@ public class AdminService {
     private final ConcertArtistRepository concertArtistRepository;
     private final ConcertArtistCandidateRepository concertArtistCandidateRepository;
     private final ConcertBookingLinkRepository concertBookingLinkRepository;
-    private final ConcertImageRepository concertImageRepository;
     private final DataPipelineClient dataPipelineClient;
     private final ArtistCollectLockRepository artistCollectLockRepository;
+    private final ImageUploadAttachmentService imageUploadAttachmentService;
+    private final ProfileImageService profileImageService;
 
     /**
      * 어드민 아티스트 단건을 조회한다. 존재하지 않는 아티스트 ID이면 ArtistNotFoundException을 던진다.
@@ -294,29 +305,39 @@ public class AdminService {
     /**
      * 공지사항을 작성한다. active를 지정하지 않으면 기본 활성 상태로 등록한다.
      * 본문은 게시글과 같은 공통 스키마·길이 제한으로 검증하고 허용 밖 attrs는 지워 저장한다.
+     * 본문 사진은 저장하는 관리자 본인이 올린 NOTICE 업로드여야 하고(아니면 ContentImageInvalidException), 이 공지에 연결된다.
      */
     @Transactional
     public AdminNoticeCreateResponse createNotice(Long adminId, AdminNoticeCreateRequest request) {
+        SanitizedContent content = TiptapContentCodec.sanitize(request.content());
+        AttachmentPlan imagePlan = planNoticeImages(null, adminId, content);
         Notice notice = Notice.builder()
                 .userId(adminId)
                 .title(request.title())
-                .content(TiptapContentCodec.sanitize(request.content()).json())
+                .content(content.json())
                 .active(request.active() == null || request.active())
                 .build();
         noticeRepository.save(notice);
+        imageUploadAttachmentService.apply(imagePlan, notice.getId());
         return new AdminNoticeCreateResponse(notice.getId());
     }
 
     /**
      * 공지사항을 수정한다. title·content·active 중 null인 항목은 변경하지 않는다.
-     * content가 주어지면 작성과 같은 방식으로 검증한다.
+     * content가 주어지면 작성과 같은 방식으로 검증한다. 이미 이 공지에 연결된 사진은 올린 관리자와 관계없이 통과하고,
+     * 새로 넣은 사진은 이 공지에 연결하며, 본문에서 빠진 사진은 커밋 직후 삭제한다. 동시 수정·삭제와 겹치지 않도록 행을 잠근다.
      * 존재하지 않는 ID이면 NoticeNotFoundException을 던진다.
      */
     @Transactional
-    public void updateNotice(Long id, AdminNoticeUpdateRequest request) {
-        Notice notice = noticeRepository.findById(id).orElseThrow(NoticeNotFoundException::new);
-        String content = request.content() != null ? TiptapContentCodec.sanitize(request.content()).json() : null;
-        notice.update(request.title(), content);
+    public void updateNotice(Long adminId, Long id, AdminNoticeUpdateRequest request) {
+        Notice notice = noticeRepository.findByIdForUpdate(id).orElseThrow(NoticeNotFoundException::new);
+        String contentJson = null;
+        if (request.content() != null) {
+            SanitizedContent content = TiptapContentCodec.sanitize(request.content());
+            contentJson = content.json();
+            imageUploadAttachmentService.apply(planNoticeImages(id, adminId, content), id);
+        }
+        notice.update(request.title(), contentJson);
         if (request.active() != null) {
             if (request.active()) {
                 notice.activate();
@@ -327,12 +348,18 @@ public class AdminService {
     }
 
     /**
-     * 공지사항을 삭제한다. 존재하지 않는 ID이면 NoticeNotFoundException을 던진다.
+     * 공지사항을 삭제한다. 본문 사진은 커밋 직후 삭제한다. 존재하지 않는 ID이면 NoticeNotFoundException을 던진다.
      */
     @Transactional
     public void deleteNotice(Long id) {
-        Notice notice = noticeRepository.findById(id).orElseThrow(NoticeNotFoundException::new);
+        Notice notice = noticeRepository.findByIdForUpdate(id).orElseThrow(NoticeNotFoundException::new);
+        imageUploadAttachmentService.releaseAll(ImageUploadTargetType.NOTICE, id);
         noticeRepository.delete(notice);
+    }
+
+    private AttachmentPlan planNoticeImages(Long noticeId, Long adminId, SanitizedContent content) {
+        return imageUploadAttachmentService.plan(ImageUploadTargetType.NOTICE, noticeId, content.imageSources(),
+                UploadPurpose.NOTICE, adminId, ContentImageInvalidException::new);
     }
 
     /**
@@ -435,6 +462,20 @@ public class AdminService {
     }
 
     /**
+     * 이용약관을 어긴 프로필 사진(신고·권리자 요청)을 지운다. 사진이 없어도 성공하고, 지운 사진은 커밋 직후 삭제한다.
+     *
+     * @throws UserNotFoundException 존재하지 않거나 탈퇴한 회원인 경우
+     */
+    @Transactional
+    public void deleteUserProfileImage(Long userId) {
+        // 본인 변경·탈퇴와 겹치지 않도록 회원 행을 잠근다
+        User user = userRepository.findByIdForUpdate(userId)
+                .filter(found -> found.getStatus() != UserStatus.INACTIVE)
+                .orElseThrow(UserNotFoundException::new);
+        profileImageService.remove(user);
+    }
+
+    /**
      * 로그인할 수 없는 정지 회원의 이메일 요청 등으로 관리자가 대신 탈퇴 처리한다. 본인 탈퇴와 같은 로직을 쓴다.
      */
     @Transactional
@@ -457,47 +498,47 @@ public class AdminService {
         List<ArtistSummary> artists = artistRepository.findAllById(artistIds).stream()
                 .map(a -> new ArtistSummary(a.getId(), a.getName(), koreanNameMap.get(a.getId())))
                 .toList();
+        // imageUrls는 deprecated: 공연 상세 이미지 기능 제거(Specification#5)로 항상 빈 배열
         return AdminConcertDetailResponse.of(concert, concertBookingLinkRepository.findByConcertId(id), artists,
-                buildImageUrls(id));
-    }
-
-    private List<String> buildImageUrls(Long concertId) {
-        return concertImageRepository.findByConcertIdOrderByPosition(concertId).stream()
-                .map(ConcertImage::getUrl)
-                .toList();
+                List.of());
     }
 
     /**
-     * 공연 정보를 수정한다. bookingLinks·imageUrls가 있으면 각각 기존 목록을 삭제 후 새로 저장한다. 존재하지 않는 ID이면 ConcertNotFoundException을 던진다.
+     * 공연 정보를 수정한다. bookingLinks가 있으면 기존 목록을 삭제 후 새로 저장한다. imageUrls는 무시한다(deprecated).
+     * 포스터는 {@link #changePoster} 규칙을 따른다. 존재하지 않는 ID이면 ConcertNotFoundException을 던진다.
+     *
+     * @throws ConcertPosterInvalidException posterUrl이 쓸 수 없는 값인 경우
      */
     @Transactional
-    public void updateConcert(Long id, AdminConcertUpdateRequest request) {
+    public void updateConcert(Long adminId, Long id, AdminConcertUpdateRequest request) {
         Concert concert = concertRepository.findById(id)
                 .orElseThrow(ConcertNotFoundException::new);
+        changePoster(adminId, concert, request.posterUrl());
         concert.update(request.title(), request.cast(), request.startDate(), request.endDate(),
-                request.venueName(), request.posterUrl(), request.price(), request.ticketOpenAt());
+                request.venueName(), null, request.price(), request.ticketOpenAt());
 
         if (request.bookingLinks() != null) {
             replaceBookingLinks(id, request.bookingLinks());
-        }
-
-        if (request.imageUrls() != null) {
-            replaceConcertImages(id, request.imageUrls());
         }
     }
 
     /**
      * 어드민이 공연을 직접 등록한다. KOPIS 연동 없이 저장되며, 초기 상태는 날짜 기준으로 계산된다.
+     * posterUrl은 요청한 관리자 본인의 CONCERT_POSTER 업로드 URL만 받고 이 공연에 연결한다. 생략·null·""이면 포스터 없음.
+     * imageUrls는 무시한다(deprecated).
      *
      * @throws ConcertAlreadyExistsException title·startDate·endDate가 모두 일치하는 공연이 이미 존재하는 경우
+     * @throws ConcertPosterInvalidException posterUrl이 쓸 수 없는 값인 경우
      */
     @Transactional
-    public AdminConcertCreateResponse createConcert(AdminConcertCreateRequest request) {
+    public AdminConcertCreateResponse createConcert(Long adminId, AdminConcertCreateRequest request) {
         boolean isDuplicate = concertRepository.existsByTitleAndStartDateAndEndDate(
                 request.title(), request.startDate(), request.endDate());
         if (isDuplicate) {
             throw new ConcertAlreadyExistsException();
         }
+        boolean hasPoster = request.posterUrl() != null && !request.posterUrl().isEmpty();
+        AttachmentPlan posterPlan = hasPoster ? planPoster(adminId, null, List.of(request.posterUrl())) : null;
 
         ConcertStatus status = computeStatusFromDates(request.startDate(), request.endDate());
         Concert concert = Concert.builder()
@@ -506,7 +547,7 @@ public class AdminService {
                 .startDate(request.startDate())
                 .endDate(request.endDate())
                 .venueName(request.venueName())
-                .posterUrl(request.posterUrl())
+                .posterUrl(hasPoster ? request.posterUrl() : null)
                 .price(request.price())
                 .status(status)
                 .viewCount(0L)
@@ -514,14 +555,38 @@ public class AdminService {
                 .ticketOpenAt(request.ticketOpenAt())
                 .build();
         Concert saved = concertRepository.save(concert);
+        if (posterPlan != null) {
+            imageUploadAttachmentService.apply(posterPlan, saved.getId());
+        }
 
         if (request.bookingLinks() != null) {
             replaceBookingLinks(saved.getId(), request.bookingLinks());
         }
-        if (request.imageUrls() != null) {
-            replaceConcertImages(saved.getId(), request.imageUrls());
-        }
         return new AdminConcertCreateResponse(saved.getId());
+    }
+
+    /**
+     * 포스터 URL 규칙(admin.md)대로 포스터를 바꾼다. null이거나 현재 값과 같으면 그대로 두고, ""이면 지우며,
+     * 그 밖에는 요청한 관리자 본인의 CONCERT_POSTER 업로드여야 한다. 이전 포스터는 커밋 직후 지운다:
+     * 업로드 기록이 있으면 업로드 해제로, 기록 없이 Data가 옮긴 R2 객체(concerts/posters/...)면 객체를 직접 지운다.
+     * 외부 URL(KOPIS·예매처)은 지울 객체가 없다.
+     */
+    private void changePoster(Long adminId, Concert concert, String posterUrl) {
+        String previousUrl = concert.getPosterUrl();
+        if (posterUrl == null || posterUrl.equals(previousUrl)) {
+            return;
+        }
+        List<String> urls = posterUrl.isEmpty() ? List.of() : List.of(posterUrl);
+        imageUploadAttachmentService.apply(planPoster(adminId, concert.getId(), urls), concert.getId());
+        if (previousUrl != null) {
+            imageUploadAttachmentService.releaseUnrecorded(previousUrl, POSTER_KEY_PREFIX);
+        }
+        concert.changePoster(posterUrl.isEmpty() ? null : posterUrl);
+    }
+
+    private AttachmentPlan planPoster(Long adminId, Long concertId, List<String> urls) {
+        return imageUploadAttachmentService.plan(ImageUploadTargetType.CONCERT_POSTER, concertId, urls,
+                UploadPurpose.CONCERT_POSTER, adminId, ConcertPosterInvalidException::new);
     }
 
     private void replaceBookingLinks(Long concertId, List<BookingLinkRequest> bookingLinks) {
@@ -536,18 +601,6 @@ public class AdminService {
         concertBookingLinkRepository.saveAll(links);
     }
 
-    private void replaceConcertImages(Long concertId, List<String> imageUrls) {
-        concertImageRepository.deleteByConcertId(concertId);
-        List<ConcertImage> images = new ArrayList<>();
-        for (int position = 0; position < imageUrls.size(); position++) {
-            images.add(ConcertImage.builder()
-                    .concertId(concertId)
-                    .url(imageUrls.get(position))
-                    .position(position)
-                    .build());
-        }
-        concertImageRepository.saveAll(images);
-    }
 
     /**
      * 공연 상태를 강제 변경한다. 이전 또는 새 상태가 UPCOMING·ONGOING이면 연결된 아티스트의 is_coming을 재계산한다.

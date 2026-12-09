@@ -35,11 +35,12 @@ public class WithdrawalService {
     private final RatingRepository ratingRepository;
     private final TokenRepository tokenRepository;
     private final WithdrawnIdentityService withdrawnIdentityService;
+    private final ProfileImageService profileImageService;
     private final ApplicationEventPublisher eventPublisher;
 
     /**
      * 회원의 팔로우·캘린더·문의·별점을 삭제하고 개인정보를 파기한 뒤 모든 기기의 세션을 삭제한다.
-     * 게시글·댓글은 남기고 작성자 닉네임만 비운다. 재가입 제한 확인용 소셜 식별자 해시는 보관 기간 동안 따로 남긴다.
+     * 게시글·댓글은 남기고 작성자 닉네임만 비운다. 프로필 사진은 커밋 직후 지우고, 게시글 본문 사진은 게시글과 함께 남긴다. 재가입 제한 확인용 소셜 식별자 해시는 보관 기간 동안 따로 남긴다.
      * Apple·Kakao 회원이면 커밋 후 연결 끊기를 요청한다(외부 호출을 트랜잭션 밖으로 분리, 실패해도 탈퇴는 유지).
      *
      * @throws UserNotFoundException 존재하지 않거나 이미 탈퇴한 회원인 경우
@@ -59,6 +60,7 @@ public class WithdrawalService {
         requestKakaoUnlink(user);
         // withdraw()가 정지 정보와 provider_id를 지우므로 그 전에 보관한다
         withdrawnIdentityService.retain(user, LocalDateTime.now());
+        profileImageService.remove(user);
         user.withdraw();
         userRepository.flush();
         tokenRepository.deleteAllSessions(userId);

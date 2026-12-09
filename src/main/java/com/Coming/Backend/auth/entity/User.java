@@ -74,6 +74,10 @@ public class User extends BaseTimeEntity {
     @Column(name = "withdrawn_at")
     private LocalDateTime withdrawnAt;
 
+    /** 프로필 사진 공개 URL. 다른 회원에게 게시글·댓글 작성자 사진으로 공개된다. */
+    @Column(name = "profile_image_url", columnDefinition = "TEXT")
+    private String profileImageUrl;
+
     public void completeRegistration(String nickname, int birthYear, boolean agreedMarketing) {
         this.nickname = nickname;
         this.birthYear = birthYear;
@@ -83,6 +87,14 @@ public class User extends BaseTimeEntity {
 
     public void updateNickname(String nickname) {
         this.nickname = nickname;
+    }
+
+    public void changeProfileImage(String profileImageUrl) {
+        this.profileImageUrl = profileImageUrl;
+    }
+
+    public void removeProfileImage() {
+        this.profileImageUrl = null;
     }
 
     public void updateMarketing(boolean agreedMarketing) {
@@ -99,6 +111,7 @@ public class User extends BaseTimeEntity {
         this.nickname = null;
         this.birthYear = null;
         this.agreedMarketing = null;
+        this.profileImageUrl = null;
         this.withdrawnAt = LocalDateTime.now();
         clearSuspension();
     }

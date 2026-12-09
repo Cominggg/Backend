@@ -4,11 +4,13 @@ import com.Coming.Backend.common.exception.ContentTooLongException;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import java.util.List;
 import java.util.Map;
 
 /**
  * 게시글·공지사항 본문(Tiptap JSON)의 저장 전 처리와 저장값 읽기를 맡는다.
- * 저장 전에는 공통 스키마 검증(허용 밖 attrs 제거) → 텍스트 길이 검사 → 직렬화 → JSON 길이 검사 순서로 처리한다.
+ * 저장 전에는 공통 스키마 검증(허용 밖 attrs 제거) → 텍스트 길이 검사 → 직렬화 → JSON 길이 검사 → 사진 장수·중복 검사
+ * 순서로 처리한다.
  * Spring이 HTTP 메시지 변환에 쓰는 Jackson 인스턴스(3.x)와 무관하게 항상 Jackson 2 databind로 직렬화·역직렬화한다.
  */
 public final class TiptapContentCodec {
@@ -27,14 +29,16 @@ public final class TiptapContentCodec {
     }
 
     /**
-     * 검증·정리를 마친 본문. tree는 정리된 문서, json은 저장할 직렬화 문자열, text는 검색·길이 검사용 텍스트다.
+     * 검증·정리를 마친 본문. tree는 정리된 문서, json은 저장할 직렬화 문자열, text는 검색·길이 검사용 텍스트,
+     * imageSources는 본문 순서대로의 사진 src다.
      */
-    public record SanitizedContent(Map<String, Object> tree, String json, String text) {
+    public record SanitizedContent(Map<String, Object> tree, String json, String text, List<String> imageSources) {
     }
 
     /**
      * 본문을 검증·정리하고 길이를 검사한다. 형식 위반은 ContentInvalidFormatException,
-     * 텍스트 10,000자 또는 JSON 50,000자 초과는 ContentTooLongException을 던진다.
+     * 텍스트 10,000자 또는 JSON 50,000자 초과는 ContentTooLongException, 사진 10장 초과·같은 src 중복은
+     * ContentInvalidFormatException을 던진다.
      */
     public static SanitizedContent sanitize(Object content) {
         Map<String, Object> tree = TiptapContentValidator.validate(content);
@@ -46,7 +50,7 @@ public final class TiptapContentCodec {
         if (json.length() > MAX_JSON_LENGTH) {
             throw new ContentTooLongException();
         }
-        return new SanitizedContent(tree, json, text);
+        return new SanitizedContent(tree, json, text, TiptapImageExtractor.extract(tree));
     }
 
     /**

@@ -13,6 +13,7 @@ import com.Coming.Backend.auth.exception.BirthYearRequiredException;
 import com.Coming.Backend.auth.exception.NicknameDuplicateException;
 import com.Coming.Backend.auth.exception.NicknameRequiredException;
 import com.Coming.Backend.auth.exception.NicknameTooLongException;
+import com.Coming.Backend.auth.exception.ProfileImageInvalidException;
 import com.Coming.Backend.auth.exception.RefreshTokenExpiredException;
 import com.Coming.Backend.auth.exception.RefreshTokenInvalidException;
 import com.Coming.Backend.auth.entity.UserStatus;
@@ -31,6 +32,7 @@ import com.Coming.Backend.policy.entity.UserPolicyAgreement;
 import com.Coming.Backend.policy.exception.PolicyNotFoundException;
 import com.Coming.Backend.policy.repository.PolicyDocumentRepository;
 import com.Coming.Backend.policy.repository.UserPolicyAgreementRepository;
+import com.Coming.Backend.upload.service.UserUploadOpenPolicy;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Optional;
@@ -54,6 +56,8 @@ public class AuthService {
     private final UserPolicyAgreementRepository userPolicyAgreementRepository;
     private final WithdrawalService withdrawalService;
     private final UserStatusValidator userStatusValidator;
+    private final UserUploadOpenPolicy userUploadOpenPolicy;
+    private final ProfileImageService profileImageService;
 
     /**
      * 새 로그인 세션(기기)을 만들고 그 세션의 Refresh Token을 발급한다.
@@ -275,13 +279,52 @@ public class AuthService {
         }
     }
 
+    /**
+     * 본인이 올린 PROFILE 업로드로 프로필 사진을 등록하거나 바꾼다. 이전 사진은 커밋 직후 삭제한다.
+     *
+     * @throws UserSuspendedException       정지 중인 회원인 경우
+     * @throws UserNotFoundException        탈퇴한 회원인 경우
+     * @throws ProfileImageInvalidException 쓸 수 없는 업로드인 경우
+     */
+    @Transactional
+    public MeResponse updateProfileImage(Long userId, String imageUrl) {
+        User user = findActiveUserForUpdate(userId);
+        // 잠근 회원 행을 같은 영속성 컨텍스트에서 다시 읽으므로 추가 조회 없이 정지 여부를 본다
+        userStatusValidator.validateWritable(userId);
+        profileImageService.change(user, imageUrl);
+        return toMeResponse(user);
+    }
+
+    /**
+     * 프로필 사진을 지운다. 정지 회원도 지울 수 있고, 사진이 없어도 성공한다.
+     *
+     * @throws UserNotFoundException 탈퇴한 회원인 경우
+     */
+    @Transactional
+    public MeResponse deleteProfileImage(Long userId) {
+        User user = findActiveUserForUpdate(userId);
+        profileImageService.remove(user);
+        return toMeResponse(user);
+    }
+
+    /**
+     * 탈퇴·관리자 삭제·다른 프로필 변경과 겹치지 않도록 탈퇴와 같은 회원 행 잠금으로 읽는다.
+     */
+    private User findActiveUserForUpdate(Long userId) {
+        return userRepository.findByIdForUpdate(userId)
+                .filter(user -> user.getStatus() != UserStatus.INACTIVE)
+                .orElseThrow(UserNotFoundException::new);
+    }
+
     private MeResponse toMeResponse(User user) {
         return new MeResponse(
                 user.getId(),
                 user.getNickname(),
                 user.getBirthYear(),
                 user.getRole().name(),
-                Boolean.TRUE.equals(user.getAgreedMarketing())
+                Boolean.TRUE.equals(user.getAgreedMarketing()),
+                user.getProfileImageUrl(),
+                userUploadOpenPolicy.isOpen()
         );
     }
 }

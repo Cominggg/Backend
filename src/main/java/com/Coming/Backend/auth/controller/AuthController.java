@@ -4,6 +4,7 @@ import com.Coming.Backend.auth.dto.AppLogoutRequest;
 import com.Coming.Backend.auth.dto.AppRefreshRequest;
 import com.Coming.Backend.auth.dto.MarketingUpdateRequest;
 import com.Coming.Backend.auth.dto.MeResponse;
+import com.Coming.Backend.auth.dto.ProfileImageUpdateRequest;
 import com.Coming.Backend.auth.dto.NicknameCheckResponse;
 import com.Coming.Backend.auth.dto.RegisterRequest;
 import com.Coming.Backend.auth.dto.TokenPair;
@@ -132,6 +133,24 @@ public class AuthController {
             @AuthenticationPrincipal Long userId,
             @RequestParam(required = false) String nickname) {
         return ResponseEntity.ok(authService.updateMe(userId, nickname));
+    }
+
+    @Operation(summary = "프로필 사진 등록·변경")
+    @ApiResponse(responseCode = "400", description = "INVALID_INPUT · PROFILE_IMAGE_INVALID")
+    @ApiResponse(responseCode = "403", description = "FORBIDDEN(가입 미완료) · USER_SUSPENDED")
+    @ApiResponse(responseCode = "404", description = "USER_NOT_FOUND")
+    @PutMapping("/me/profile-image")
+    public ResponseEntity<MeResponse> updateProfileImage(
+            @AuthenticationPrincipal Long userId,
+            @Valid @RequestBody ProfileImageUpdateRequest request) {
+        return ResponseEntity.ok(authService.updateProfileImage(userId, request.imageUrl()));
+    }
+
+    @Operation(summary = "프로필 사진 삭제")
+    @ApiResponse(responseCode = "404", description = "USER_NOT_FOUND")
+    @DeleteMapping("/me/profile-image")
+    public ResponseEntity<MeResponse> deleteProfileImage(@AuthenticationPrincipal Long userId) {
+        return ResponseEntity.ok(authService.deleteProfileImage(userId));
     }
 
     @Operation(summary = "회원가입 완료")

@@ -3,6 +3,7 @@ package com.Coming.Backend.upload.event;
 import com.Coming.Backend.upload.entity.ImageUploadStatus;
 import com.Coming.Backend.upload.repository.ImageUploadRepository;
 import com.Coming.Backend.upload.service.ImageUploadCleanupService;
+import com.Coming.Backend.upload.storage.ImageStorage;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -23,6 +24,7 @@ public class ImageUploadReleasedListener {
 
     private final ImageUploadRepository imageUploadRepository;
     private final ImageUploadCleanupService imageUploadCleanupService;
+    private final ImageStorage imageStorage;
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
@@ -33,6 +35,20 @@ public class ImageUploadReleasedListener {
         } catch (RuntimeException e) {
             // 도메인 변경은 이미 커밋됐으므로 요청을 실패시키지 않는다. DELETING으로 남은 건은 정리 배치가 지운다.
             log.warn("커밋 후 이미지 삭제 실패 — uploadIds: {}, error: {}", event.uploadIds(), e.getMessage());
+        }
+    }
+
+    /**
+     * 업로드 기록이 없는 객체(Data가 옮긴 공연 포스터)는 정리 배치가 모르므로 실패하면 객체가 남는다.
+     * 다시 시도할 곳이 없어 ERROR로 객체 키를 남기고 수동으로 지운다(권리자 삭제 요청 대응이 걸려 있다).
+     */
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public void onUnrecordedReleased(UnrecordedImageReleasedEvent event) {
+        try {
+            imageStorage.delete(event.objectKey());
+        } catch (RuntimeException e) {
+            log.error("커밋 후 기록 없는 이미지 삭제 실패, 수동 삭제 필요 — objectKey: {}", event.objectKey(), e);
         }
     }
 }

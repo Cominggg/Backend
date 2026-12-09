@@ -40,7 +40,6 @@ import com.Coming.Backend.concert.entity.ConcertStatus;
 import com.Coming.Backend.concert.exception.ConcertNotFoundException;
 import com.Coming.Backend.concert.repository.ConcertArtistRepository;
 import com.Coming.Backend.concert.repository.ConcertBookingLinkRepository;
-import com.Coming.Backend.concert.repository.ConcertImageRepository;
 import com.Coming.Backend.concert.repository.ConcertRepository;
 import com.Coming.Backend.rating.dto.RatingSummary;
 import com.Coming.Backend.rating.entity.RatingTargetType;
@@ -79,8 +78,6 @@ class ConcertServiceTest {
     @Mock
     private ConcertBookingLinkRepository concertBookingLinkRepository;
 
-    @Mock
-    private ConcertImageRepository concertImageRepository;
 
     @Mock
     private ArtistRepository artistRepository;
