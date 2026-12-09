@@ -27,6 +27,17 @@
 
 ---
 
+## 소개
+
+Coming은 Jpop 아티스트의 내한 공연·음악 발매 정보를 한곳에서 보고, 아티스트 팔로우·공연 캘린더·별점·커뮤니티를 쓸 수 있는 서비스입니다. 이 레포는 그 REST API 서버(Spring Boot)이고, 웹(Frontend)과 앱(App)이 이 API를 호출합니다. 공연·아티스트 데이터 수집은 Data 레포의 파이프라인이 맡으며, 이 서버는 관리자 기능에서 수집 요청을 보냅니다.
+
+| 항목 | 내용 |
+|------|------|
+| 개발 기간 | 2026-05 ~ (진행 중) |
+| 도메인 수 | 15개 (auth / artist / concert / calendar / release / rating / post / report / notice / policy / user / inquiry / upload / app / admin) |
+| DB 마이그레이션 | 50개 (Flyway) |
+| 연동 레포 | 5개 (Backend / Frontend / App / Data / Specification) |
+
 ## 기술 스택
 
 | 분류 | 내용 |
@@ -44,7 +55,14 @@
 | CI/CD | GitHub Actions → GHCR → SSH 배포 |
 | 컨테이너 | Docker |
 
-## 핵심 도메인
+
+## 구조
+
+### 패키지 구조
+
+`com.Coming.Backend` 아래에 도메인별 패키지(대체로 `controller`·`service`·`repository`·`entity`·`dto`)를 두고, 공통 코드는 `common/`(config·entity·exception·response·filter·aspect·discord·util)에 둡니다.
+
+### 핵심 도메인
 
 | 도메인 | 주요 기능 |
 |--------|-----------|
@@ -61,6 +79,7 @@
 | `user` | 마이페이지 (다가오는 공연, 관람 이력, 내 문의) |
 | `inquiry` | 문의 등록·조회, 이벤트 기반 알림 |
 | `upload` | 이미지 업로드(R2 presigned URL), 미연결 업로드 정리 |
+| `app` | 앱 최소 지원 버전 조회 |
 | `admin` | 관리자 전용 기능 (아티스트·공연·공지·문의·신고 관리, 데이터 파이프라인 수집 요청) |
 
 **인증 정책**: Access Token 30분(`Authorization: Bearer`), Refresh Token 7일(웹은 HttpOnly Cookie, 앱은 전용 엔드포인트 바디), 로그아웃 시 Redis 블랙리스트 등록.
@@ -77,13 +96,88 @@
 { "content": [], "page": 0, "size": 20, "totalElements": 100, "totalPages": 5 }
 ```
 
-## ERD
+
+### ERD
 
 Flyway V1–V50 적용 기준 ERD(Spring Batch 메타 테이블 제외). FK는 대부분 DB 제약 없이 애플리케이션 레벨에서 관리하는 논리적 참조이며, 별점·신고·문의·멘션 태그는 `target_type + target_id` 다형 참조를 사용한다.
 
 <p align="center">
   <a href=".github/erd.png"><img src=".github/erd.png" alt="ERD" width="100%" /></a>
 </p>
+
+
+## 시작하기
+
+### 요구 사항
+
+- Java 21, Gradle(`./gradlew` 포함)
+- PostgreSQL (로컬은 Homebrew `postgresql@18`), Redis (로컬은 Docker 컨테이너 `redis`)
+
+### 환경 변수
+
+루트 `.env`를 `build.gradle`이 `bootRun`·`test`에 주입합니다(gitignore 대상, 값은 레포에 없음). 이름만 적습니다.
+
+- 기본값이 없어 반드시 필요: `JWT_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`, `KAKAO_CLIENT_ID`, `KAKAO_CLIENT_SECRET`, `KAKAO_REDIRECT_URI`, `WITHDRAWN_ID_HMAC_KEY`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `IMAGE_PUBLIC_BASE_URL`
+- 기본값이 있어 필요할 때만: `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD`, `CORS_ALLOWED_ORIGINS`, `OAUTH2_REDIRECT_BASE_URI`, `WEB_BASE_URL`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `KAKAO_APP_ID`, `KAKAO_ADMIN_KEY`, `APPLE_BUNDLE_ID`, `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY`, `DATA_PIPELINE_BASE_URL`, `DATA_PIPELINE_SECRET`, `SETLISTFM_API_KEY`, `APP_MIN_VERSION_CODE_ANDROID`, `APP_MIN_VERSION_CODE_IOS`, `IMAGE_USER_UPLOAD_OPEN_AT`
+- `prod` 프로파일에서만 필요: `DISCORD_WEBHOOK_4XX_URL`, `DISCORD_WEBHOOK_5XX_URL`, `DISCORD_WEBHOOK_INQUIRY_URL`, `DISCORD_WEBHOOK_REPORT_URL` (`MAIL_USERNAME`·`MAIL_PASSWORD`도 `prod`에서는 필수)
+
+### 실행
+
+Redis·PostgreSQL을 먼저 띄웁니다. Redis가 꺼져 있으면 연결 실패가 Bean 생성 예외로 나타나 원인이 바로 드러나지 않으니 주의하세요.
+
+```bash
+brew services start postgresql@18
+open -a Docker && docker start redis   # Docker 데몬이 꺼져 있으면 먼저 기동
+
+./gradlew bootRun   # 로컬 실행
+```
+
+> `application-local.yaml`은 gitignore 대상입니다. 필요한 값은 별도로 안내받아 로컬에 직접 추가해야 합니다.
+>
+> 이미지 스토리지(R2) 환경 변수 5개(`R2_*`·`IMAGE_PUBLIC_BASE_URL`)는 기본값이 없어 값이 없으면 기동·테스트가 실패합니다. 업로드를 쓰지 않는 로컬 실행과 테스트(R2는 mock)는 `.env`에 더미 값을 넣으면 됩니다. 실제 업로드를 확인할 때는 개발 버킷 `coming-images-dev` 자격 증명을 `application-local.yaml`에 둡니다.
+>
+> ```
+> R2_ACCOUNT_ID=local
+> R2_ACCESS_KEY_ID=local
+> R2_SECRET_ACCESS_KEY=local
+> R2_BUCKET=coming-images-dev
+> IMAGE_PUBLIC_BASE_URL=https://img.local.test
+> ```
+
+웹 화면 QA처럼 고정 개발 서버와 포트가 겹치면 QA 서버를 18080으로 띄웁니다: `caffeinate -i ./gradlew bootRun --args='--server.port=18080'`. 로컬 CORS 허용 Origin은 `CORS_ALLOWED_ORIGINS` 환경 변수로만 정해지므로, 웹 QA 포트(15173)를 쓰려면 `.env`에 `CORS_ALLOWED_ORIGINS=http://localhost:3000,http://localhost:15173`을 추가합니다.
+
+## 테스트
+
+CI와 같은 조건(PostgreSQL·Redis 필요)으로 실행합니다. 리포지토리 테스트는 H2가 아니라 실제 PostgreSQL을 씁니다.
+
+```bash
+./gradlew test
+./gradlew test --tests "com.Coming.Backend.artist.service.ArtistServiceTest"   # 단일 클래스
+```
+
+
+## 모니터링 · 부하 테스트
+
+> 기본 설정(`application.yaml`)이 노출하는 Actuator 엔드포인트는 `health`뿐이고 Swagger UI·api-docs도 꺼져 있습니다. 로컬 Prometheus 수집(`/actuator/prometheus`)과 API 문서를 쓰려면 로컬 설정에서 직접 켜야 합니다.
+
+- `docker-compose.monitoring.yml` — Prometheus + Grafana 로컬 모니터링
+- `load-test/k6/` — k6 부하 테스트 스크립트 (공연 목록 조회 등)
+- Rate Limit은 Bucket4j 기반으로, 버킷 용량·refill 값을 설정으로 분리해 운영 중 조정 가능
+
+
+## CI/CD · 배포
+
+<p align="center">
+  <img src=".github/deploy-architecture.png" alt="배포 아키텍처" width="800" />
+</p>
+
+- 작업 브랜치 → `develop` PR/병합 → (여러 작업 누적 후) `develop` → `main` PR/병합 순으로 운영 서버에 배포됩니다.
+- **CI** (`ci.yml`): `main`/`develop`으로의 PR 생성 시 PostgreSQL·Redis 컨테이너를 띄워 전체 테스트 실행 + Docker 이미지 빌드 검증
+- **CD** (`cd.yml`): `main` 브랜치 push(= `develop` → `main` 병합) 시 Docker 이미지를 GHCR에 push하고, Lightsail 인스턴스로 SSH 접속해 `scripts/deploy.sh` 실행
+- Nginx가 `be-blue`(:8080)/`be-green`(:8081) 중 활성 슬롯으로만 트래픽을 전달하고, Redis는 두 슬롯이 공유합니다. Data Pipeline(`data`)도 같은 Docker Compose에 포함되어 별도 인스턴스 없이 함께 배포됩니다.
+- 배포 시 standby 슬롯에 새 이미지를 pull → `/actuator/health` 체크 통과 → Nginx upstream 전환 → 이전 슬롯 정지 순으로 무중단 배포합니다.
+- DB는 별도 Lightsail 인스턴스(Managed PostgreSQL)로 분리되어 두 슬롯이 공통으로 바라보고, 4xx/5xx 에러·공연 데이터 수집 결과·문의 접수·신고 접수는 각각 Discord Webhook으로 알림됩니다.
+
 
 ---
 
@@ -143,69 +237,20 @@ Claude Code 에이전트·스킬·훅으로 이슈부터 PR까지 진행합니�
 | PreToolUse | Write·Edit | 커밋된 Flyway 마이그레이션(`db/migration/V*.sql`) 수정 차단 — checksum 불일치 방지, 변경은 새 버전 파일로 |
 | Stop | 응답 종료 시 | 커밋되지 않은 `.java` 변경이 있을 때만 커밋 전 워크플로우 안내 표시 |
 
-이 워크플로우를 설계하며 겪은 구체적인 판단·트레이드오프는 별도 문서로 기록하고 있습니다.
+### 레포 간 작업 (Orca 오케스트레이션)
+
+여러 레포에 걸친 계약 변경은 Specification 레포의 조율 세션이 G0(기획)·G1(계약)·G2(결과)·G3(배포) 승인 게이트로 진행하고, 레포별 구현·리뷰·QA·PR은 워크트리마다 분리된 워커가 맡습니다. 이 레포의 [`orca.yaml`](orca.yaml)(워크트리 생성 시 `.env` 복사)과 [`.claude/settings.json`](.claude/settings.json)(기능 브랜치 push만 허용, force push와 `main`·`develop` 직접 push 거부)이 워커 환경을 정합니다. 워커가 따르는 규칙은 [`CLAUDE.md`](CLAUDE.md)의 "Orca 워커로 일할 때"에 있습니다.
 
 ---
 
-## 로컬 실행
+## 관련 레포지토리
 
-전제 조건: PostgreSQL(Homebrew), Redis(Docker)가 구동 중이어야 합니다.
-
-```bash
-brew services start postgresql@18
-open -a Docker && docker start redis   # Docker 데몬이 꺼져 있으면 먼저 기동
-
-./gradlew bootRun   # 로컬 실행
-```
-
-> `application-local.yaml`은 gitignore 대상입니다. 필요한 값은 별도로 안내받아 로컬에 직접 추가해야 합니다.
->
-> 이미지 스토리지(R2) 환경 변수 5개는 기본값이 없어 값이 없으면 기동·테스트가 실패합니다. 업로드를 쓰지 않는 로컬 실행과 테스트(R2는 mock)는 `.env`에 더미 값을 넣으면 됩니다. 실제 업로드를 확인할 때는 개발 버킷 `coming-images-dev` 자격 증명을 `application-local.yaml`에 둡니다.
->
-> ```
-> R2_ACCOUNT_ID=local
-> R2_ACCESS_KEY_ID=local
-> R2_SECRET_ACCESS_KEY=local
-> R2_BUCKET=coming-images-dev
-> IMAGE_PUBLIC_BASE_URL=https://img.local.test
-> ```
-
-웹 화면 QA처럼 고정 개발 서버와 포트가 겹치면 QA 서버를 18080으로 띄웁니다: `caffeinate -i ./gradlew bootRun --args='--server.port=18080'`. 로컬 CORS 허용 Origin은 `CORS_ALLOWED_ORIGINS` 환경 변수로만 정해지므로, 웹 QA 포트(15173)를 쓰려면 `.env`에 `CORS_ALLOWED_ORIGINS=http://localhost:3000,http://localhost:15173`을 추가합니다.
-
-## 테스트
-
-```bash
-./gradlew test
-./gradlew test --tests "com.Coming.Backend.artist.service.ArtistServiceTest"   # 단일 클래스
-```
-
-## 모니터링 · 부하 테스트
-
-- `docker-compose.monitoring.yml` — Prometheus + Grafana 로컬 모니터링
-- `load-test/k6/` — k6 부하 테스트 스크립트 (공연 목록 조회 등)
-- Rate Limit은 Bucket4j 기반으로, 버킷 용량·refill 값을 설정으로 분리해 운영 중 조정 가능
-
-## CI/CD · 배포 아키텍처
-
-<p align="center">
-  <img src=".github/deploy-architecture.png" alt="배포 아키텍처" width="800" />
-</p>
-
-- 작업 브랜치 → `develop` PR/병합 → (여러 작업 누적 후) `develop` → `main` PR/병합 순으로 운영 서버에 배포됩니다.
-- **CI** (`ci.yml`): `main`/`develop`으로의 PR 생성 시 PostgreSQL·Redis 컨테이너를 띄워 전체 테스트 실행 + Docker 이미지 빌드 검증
-- **CD** (`cd.yml`): `main` 브랜치 push(= `develop` → `main` 병합) 시 Docker 이미지를 GHCR에 push하고, Lightsail 인스턴스로 SSH 접속해 `scripts/deploy.sh` 실행
-- Nginx가 `be-blue`(:8080)/`be-green`(:8081) 중 활성 슬롯으로만 트래픽을 전달하고, Redis는 두 슬롯이 공유합니다. Data Pipeline(`data`)도 같은 Docker Compose에 포함되어 별도 인스턴스 없이 함께 배포됩니다.
-- 배포 시 standby 슬롯에 새 이미지를 pull → `/actuator/health` 체크 통과 → Nginx upstream 전환 → 이전 슬롯 정지 순으로 무중단 배포합니다.
-- DB는 별도 Lightsail 인스턴스(Managed PostgreSQL)로 분리되어 두 슬롯이 공통으로 바라보고, 4xx/5xx 에러·공연 데이터 수집 결과·문의 접수·신고 접수는 각각 Discord Webhook으로 알림됩니다.
-
-## 프로젝트 규모
-
-| 항목 | 내용 |
+| 레포 | 설명 |
 |------|------|
-| 개발 기간 | 2026-05 ~ (진행 중) |
-| 도메인 수 | 14개 (auth / artist / concert / calendar / release / rating / post / report / notice / policy / user / inquiry / upload / admin) |
-| DB 마이그레이션 | 50개 (Flyway) |
-| 연동 레포 | 5개 (Backend / Frontend / App / Data / Specification) |
+| [Frontend](https://github.com/Cominggg/Frontend) | 웹 클라이언트 |
+| [App](https://github.com/Cominggg/App) | 모바일 앱 |
+| [Data](https://github.com/Cominggg/Data) | Python 데이터 파이프라인 (KOPIS·MusicBrainz·setlist.fm) |
+| [Specification](https://github.com/Cominggg/Specification) | ERD, API 명세, 인증 정책 |
 
 ---
 
@@ -220,3 +265,4 @@ open -a Docker && docker start redis   # Docker 데몬이 꺼져 있으면 먼�
 | GitHub | [You-Hyuk](https://github.com/You-Hyuk) |
 | Email | dbgur3315@gmail.com |
 | Blog | [velog.io/@youhyuk_](https://velog.io/@youhyuk_/posts) |
+
