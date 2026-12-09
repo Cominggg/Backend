@@ -99,7 +99,7 @@ Coming은 Jpop 아티스트의 내한 공연·음악 발매 정보를 한곳에�
 
 ### ERD
 
-Flyway V1–V50 적용 기준 ERD(Spring Batch 메타 테이블 제외). FK는 대부분 DB 제약 없이 애플리케이션 레벨에서 관리하는 논리적 참조이며, 별점·신고·문의·멘션 태그는 `target_type + target_id` 다형 참조를 사용한다.
+ERD(Spring Batch 메타 테이블 제외). FK는 대부분 DB 제약 없이 애플리케이션 레벨에서 관리하는 논리적 참조이며, 별점·신고·문의·멘션 태그는 `target_type + target_id` 다형 참조를 사용한다.
 
 <p align="center">
   <a href=".github/erd.png"><img src=".github/erd.png" alt="ERD" width="100%" /></a>
@@ -172,7 +172,7 @@ CI와 같은 조건(PostgreSQL·Redis 필요)으로 실행합니다. 리포지�
 </p>
 
 - 작업 브랜치 → `develop` PR/병합 → (여러 작업 누적 후) `develop` → `main` PR/병합 순으로 운영 서버에 배포됩니다.
-- **CI** (`ci.yml`): `main`/`develop`으로의 PR 생성 시 PostgreSQL·Redis 컨테이너를 띄워 전체 테스트 실행 + Docker 이미지 빌드 검증
+- **CI** (`ci.yml`): `main`/`develop` 대상 PR을 열 때와 PR 브랜치에 커밋을 push할 때만 실행됩니다(`pull_request` 트리거). PostgreSQL·Redis 컨테이너를 띄워 전체 테스트 실행 + Docker 이미지 빌드 검증을 하며, 병합 뒤 `main`·`develop` push에서는 CI를 다시 돌리지 않습니다.
 - **CD** (`cd.yml`): `main` 브랜치 push(= `develop` → `main` 병합) 시 Docker 이미지를 GHCR에 push하고, Lightsail 인스턴스로 SSH 접속해 `scripts/deploy.sh` 실행
 - Nginx가 `be-blue`(:8080)/`be-green`(:8081) 중 활성 슬롯으로만 트래픽을 전달하고, Redis는 두 슬롯이 공유합니다. Data Pipeline(`data`)도 같은 Docker Compose에 포함되어 별도 인스턴스 없이 함께 배포됩니다.
 - 배포 시 standby 슬롯에 새 이미지를 pull → `/actuator/health` 체크 통과 → Nginx upstream 전환 → 이전 슬롯 정지 순으로 무중단 배포합니다.
@@ -240,6 +240,16 @@ Claude Code 에이전트·스킬·훅으로 이슈부터 PR까지 진행합니�
 ### 레포 간 작업 (Orca 오케스트레이션)
 
 여러 레포에 걸친 계약 변경은 Specification 레포의 조율 세션이 G0(기획)·G1(계약)·G2(결과)·G3(배포) 승인 게이트로 진행하고, 레포별 구현·리뷰·QA·PR은 워크트리마다 분리된 워커가 맡습니다. 이 레포의 [`orca.yaml`](orca.yaml)(워크트리 생성 시 `.env` 복사)과 [`.claude/settings.json`](.claude/settings.json)(기능 브랜치 push만 허용, force push와 `main`·`develop` 직접 push 거부)이 워커 환경을 정합니다. 워커가 따르는 규칙은 [`CLAUDE.md`](CLAUDE.md)의 "Orca 워커로 일할 때"에 있습니다.
+
+### 사용 플러그인
+
+[`.claude/settings.json`](.claude/settings.json)의 `enabledPlugins` 기준입니다.
+
+| 플러그인 | 용도 | 상태 |
+|------|------|------|
+| `ponytail` | 가장 단순하고 짧은 해법을 강제하는 모드 (YAGNI, 요청하지 않은 추상화 금지) | 사용 |
+| `humanize-korean` | AI가 쓴 한글 텍스트를 사람이 쓴 글처럼 윤문 | 이 레포에서 끔 |
+| `diagram-design` | HTML·SVG 다이어그램 생성 | 이 레포에서 끔 |
 
 ---
 
