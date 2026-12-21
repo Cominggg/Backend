@@ -18,6 +18,7 @@ import com.Coming.Backend.upload.exception.UploadNotFoundException;
 import com.Coming.Backend.upload.exception.UploadNotOpenException;
 import com.Coming.Backend.upload.exception.UploadObjectMissingException;
 import com.Coming.Backend.upload.exception.UploadSizeExceededException;
+import com.Coming.Backend.upload.exception.UploadStorageUnavailableException;
 import com.Coming.Backend.upload.repository.ImageUploadRepository;
 import com.Coming.Backend.upload.service.ImageMetadataStripper.MalformedImageException;
 import com.Coming.Backend.upload.storage.ImageStorage;
@@ -34,6 +35,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import software.amazon.awssdk.core.exception.SdkClientException;
 
 /**
  * presigned PUT URL 발급과 업로드 완료 확인 (uploads.md, image-policy.md).
@@ -109,8 +111,18 @@ public class ImageUploadService {
      * @throws UploadObjectMissingException        R2에 파일이 없는 경우
      * @throws UploadSizeExceededException         실제 파일이 purpose별 상한을 넘는 경우
      * @throws UploadContentTypeNotAllowedException 파일 시그니처가 선언한 형식과 다르거나 구조가 깨진 경우
+     * @throws UploadStorageUnavailableException   R2 호출이 타임아웃·연결 실패로 끝난 경우. 상태는 그대로라 다시 호출할 수 있다
      */
     public UploadCompleteResponse complete(Long userId, Long uploadId) {
+        try {
+            return completeUpload(userId, uploadId);
+        } catch (SdkClientException e) {
+            log.warn("R2 호출 실패 — uploadId: {}, error: {}", uploadId, e.getMessage());
+            throw new UploadStorageUnavailableException();
+        }
+    }
+
+    private UploadCompleteResponse completeUpload(Long userId, Long uploadId) {
         ImageUpload upload = findOwnedUpload(userId, uploadId);
         if (upload.isVerified()) {
             return UploadCompleteResponse.of(upload, imageStorage.publicUrl(upload.getObjectKey()));

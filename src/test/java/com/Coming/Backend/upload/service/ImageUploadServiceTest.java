@@ -46,6 +46,9 @@ import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import software.amazon.awssdk.core.exception.ApiCallAttemptTimeoutException;
+import software.amazon.awssdk.core.exception.ApiCallTimeoutException;
+import software.amazon.awssdk.services.s3.model.S3Exception;
 
 @ExtendWith(MockitoExtension.class)
 class ImageUploadServiceTest {
@@ -516,6 +519,51 @@ class ImageUploadServiceTest {
                 .isInstanceOf(BusinessException.class)
                 .hasMessage(ErrorCode.UPLOAD_NOT_FOUND.getMessage());
         verify(imageStorage).delete(OBJECT_KEY);
+    }
+
+    @Test
+    void should_throw_storage_unavailable_without_writing_when_reading_staging_object_times_out() {
+        // given
+        given(imageUploadRepository.findById(UPLOAD_ID)).willReturn(Optional.of(upload(ImageUploadStatus.PENDING, null)));
+        given(imageStorage.readUpTo(STAGING_KEY, TWO_MB))
+                .willThrow(ApiCallTimeoutException.builder().message("timeout").build());
+
+        // when & then
+        assertThatThrownBy(() -> imageUploadService.complete(USER_ID, UPLOAD_ID))
+                .isInstanceOf(BusinessException.class)
+                .hasMessage(ErrorCode.UPLOAD_STORAGE_UNAVAILABLE.getMessage());
+        verify(imageStorage, never()).write(anyString(), any(), anyString());
+        verify(imageStorage, never()).delete(anyString());
+        verify(imageUploadRepository, never()).markCompleted(anyLong(), anyLong(), any());
+    }
+
+    @Test
+    void should_throw_storage_unavailable_and_keep_pending_when_writing_final_object_times_out() {
+        // given
+        givenPendingStagingContent(CONTENT);
+        given(imageMetadataStripper.detect(CONTENT)).willReturn(Optional.of(ImageContentType.WEBP));
+        given(imageMetadataStripper.strip(CONTENT, ImageContentType.WEBP)).willReturn(STRIPPED);
+        willThrow(ApiCallAttemptTimeoutException.builder().message("timeout").build())
+                .given(imageStorage).write(OBJECT_KEY, STRIPPED, "image/webp");
+
+        // when & then
+        assertThatThrownBy(() -> imageUploadService.complete(USER_ID, UPLOAD_ID))
+                .isInstanceOf(BusinessException.class)
+                .hasMessage(ErrorCode.UPLOAD_STORAGE_UNAVAILABLE.getMessage());
+        verify(imageUploadRepository, never()).markCompleted(anyLong(), anyLong(), any());
+        verify(imageStorage, never()).delete(anyString());
+    }
+
+    @Test
+    void should_propagate_s3_exception_when_storage_returns_server_error() {
+        // given
+        given(imageUploadRepository.findById(UPLOAD_ID)).willReturn(Optional.of(upload(ImageUploadStatus.PENDING, null)));
+        S3Exception serverError = (S3Exception) S3Exception.builder().statusCode(500).message("internal").build();
+        given(imageStorage.readUpTo(STAGING_KEY, TWO_MB)).willThrow(serverError);
+
+        // when & then
+        assertThatThrownBy(() -> imageUploadService.complete(USER_ID, UPLOAD_ID))
+                .isSameAs(serverError);
     }
 
     private void givenPendingStagingContent(byte[] content) {
