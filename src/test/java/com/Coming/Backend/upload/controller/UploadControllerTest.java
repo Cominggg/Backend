@@ -23,6 +23,7 @@ import com.Coming.Backend.upload.exception.UploadLimitExceededException;
 import com.Coming.Backend.upload.exception.UploadNotFoundException;
 import com.Coming.Backend.upload.exception.UploadObjectMissingException;
 import com.Coming.Backend.upload.exception.UploadSizeExceededException;
+import com.Coming.Backend.upload.exception.UploadStorageUnavailableException;
 import com.Coming.Backend.upload.service.ImageUploadService;
 import java.time.LocalDateTime;
 import java.util.Map;
@@ -199,6 +200,17 @@ class UploadControllerTest {
         mockMvc.perform(post("/api/uploads/{uploadId}/complete", UPLOAD_ID))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value(ErrorCode.UPLOAD_OBJECT_MISSING.name()));
+    }
+
+    @Test
+    void should_return_503_when_upload_storage_unavailable() throws Exception {
+        // given
+        given(imageUploadService.complete(isNull(), eq(UPLOAD_ID))).willThrow(new UploadStorageUnavailableException());
+
+        // when & then
+        mockMvc.perform(post("/api/uploads/{uploadId}/complete", UPLOAD_ID))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value(ErrorCode.UPLOAD_STORAGE_UNAVAILABLE.name()));
     }
 
     @Test
