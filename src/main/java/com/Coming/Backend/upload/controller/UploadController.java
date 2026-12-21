@@ -42,6 +42,7 @@ public class UploadController {
     @Operation(summary = "이미지 업로드 완료 확인")
     @ApiResponse(responseCode = "400", description = "UPLOAD_OBJECT_MISSING · UPLOAD_SIZE_EXCEEDED · UPLOAD_CONTENT_TYPE_NOT_ALLOWED")
     @ApiResponse(responseCode = "404", description = "UPLOAD_NOT_FOUND")
+    @ApiResponse(responseCode = "503", description = "UPLOAD_STORAGE_UNAVAILABLE — R2 타임아웃·연결 실패, 같은 uploadId로 다시 호출")
     @PostMapping("/{uploadId}/complete")
     public ResponseEntity<UploadCompleteResponse> completeUpload(
             @AuthenticationPrincipal Long userId,
