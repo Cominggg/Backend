@@ -117,7 +117,7 @@ public class ImageUploadService {
         try {
             return completeUpload(userId, uploadId);
         } catch (SdkClientException e) {
-            log.warn("R2 호출 실패 — uploadId: {}, error: {}", uploadId, e.getMessage());
+            log.warn("R2 호출 실패 — uploadId: {}, type: {}, error: {}", uploadId, e.getClass().getSimpleName(), e.getMessage());
             throw new UploadStorageUnavailableException();
         }
     }

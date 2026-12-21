@@ -11,11 +11,14 @@ class R2ConfigTest {
 
     @Test
     void should_set_attempt_and_total_call_timeout_on_r2_client() {
+        // given
         R2Config config = new R2Config("test-account", "key", "secret");
 
+        // when
         try (S3Client client = config.r2Client()) {
             ClientOverrideConfiguration override = client.serviceClientConfiguration().overrideConfiguration();
 
+            // then
             assertThat(override.apiCallAttemptTimeout()).contains(Duration.ofSeconds(10));
             assertThat(override.apiCallTimeout()).contains(Duration.ofSeconds(15));
         }
