@@ -1,11 +1,13 @@
 package com.Coming.Backend.common.config;
 
+import com.Coming.Backend.auth.bot.BotApiKeyAuthenticationFilter;
 import com.Coming.Backend.auth.jwt.JwtAuthenticationFilter;
 import com.Coming.Backend.auth.jwt.JwtProvider;
 import com.Coming.Backend.auth.oauth2.CustomOAuth2UserService;
 import com.Coming.Backend.auth.oauth2.OAuth2FailureHandler;
 import com.Coming.Backend.auth.oauth2.OAuth2SuccessHandler;
 import com.Coming.Backend.auth.repository.BlacklistRepository;
+import com.Coming.Backend.auth.repository.UserRepository;
 import com.Coming.Backend.common.discord.DiscordNotifier;
 import com.Coming.Backend.common.exception.ErrorCode;
 import com.Coming.Backend.common.filter.MdcLoggingFilter;
@@ -53,6 +55,9 @@ public class SecurityConfig {
     @Value("${rate-limit.refill-duration-seconds}")
     private int rateLimitRefillDurationSeconds;
 
+    @Value("${bot.api-key-hash:}")
+    private String botApiKeyHash;
+
     private final JwtProvider jwtProvider;
     private final BlacklistRepository blacklistRepository;
     private final CustomOAuth2UserService oAuth2UserService;
@@ -62,12 +67,13 @@ public class SecurityConfig {
     private final Environment environment;
     private final ProxyManager<String> rateLimitProxyManager;
     private final DiscordNotifier discordNotifier;
+    private final UserRepository userRepository;
 
     public SecurityConfig(JwtProvider jwtProvider, BlacklistRepository blacklistRepository,
             CustomOAuth2UserService oAuth2UserService, OAuth2SuccessHandler oAuth2SuccessHandler,
             OAuth2FailureHandler oAuth2FailureHandler, ObjectMapper objectMapper,
             Environment environment, ProxyManager<String> rateLimitProxyManager,
-            DiscordNotifier discordNotifier) {
+            DiscordNotifier discordNotifier, UserRepository userRepository) {
         this.jwtProvider = jwtProvider;
         this.blacklistRepository = blacklistRepository;
         this.oAuth2UserService = oAuth2UserService;
@@ -77,6 +83,7 @@ public class SecurityConfig {
         this.environment = environment;
         this.rateLimitProxyManager = rateLimitProxyManager;
         this.discordNotifier = discordNotifier;
+        this.userRepository = userRepository;
     }
 
     @Bean
@@ -131,6 +138,28 @@ public class SecurityConfig {
                                     "/api/entities/**",
                                     "/api/app/version"
                             ).permitAll()
+                            // 수집 봇 허용 API (auth-policy.md "수집 봇 인증" 허용 API). * 는 한 경로 구간만 맞으므로 하위 경로는 열리지 않는다
+                            .requestMatchers(HttpMethod.GET,
+                                    "/api/admin/artists",
+                                    "/api/admin/artists/*",
+                                    "/api/admin/data/search/artists",
+                                    "/api/admin/concerts/pending",
+                                    "/api/admin/concerts/excluded",
+                                    "/api/admin/concerts/*"
+                            ).hasAnyRole("ADMIN", "BOT")
+                            .requestMatchers(HttpMethod.PUT,
+                                    "/api/admin/artists/*",
+                                    "/api/admin/concerts/*"
+                            ).hasAnyRole("ADMIN", "BOT")
+                            .requestMatchers(HttpMethod.POST,
+                                    "/api/admin/data/collect/artists",
+                                    "/api/admin/concerts",
+                                    "/api/admin/concerts/*/artists"
+                            ).hasAnyRole("ADMIN", "BOT")
+                            .requestMatchers(HttpMethod.POST,
+                                    "/api/uploads",
+                                    "/api/uploads/*/complete"
+                            ).hasAnyRole("USER", "ADMIN", "BOT")
                             .requestMatchers("/api/admin/**").hasRole("ADMIN")
                             .requestMatchers("/api/auth/register").hasRole("PENDING")
                             .requestMatchers(HttpMethod.GET, "/api/auth/me").hasAnyRole("USER", "ADMIN", "PENDING")
@@ -150,6 +179,10 @@ public class SecurityConfig {
                 .addFilterBefore(
                         new JwtAuthenticationFilter(jwtProvider, blacklistRepository),
                         UsernamePasswordAuthenticationFilter.class
+                )
+                .addFilterAfter(
+                        new BotApiKeyAuthenticationFilter(userRepository, botApiKeyHash),
+                        JwtAuthenticationFilter.class
                 )
                 .addFilterBefore(
                         new RateLimitFilter(
