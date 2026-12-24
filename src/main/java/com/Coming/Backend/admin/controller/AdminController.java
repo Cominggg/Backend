@@ -373,7 +373,8 @@ public class AdminController {
     @PostMapping("/data/collect/artists")
     public ResponseEntity<PipelineArtistCollectResult> collectArtist(
             Authentication authentication, @RequestBody @Valid AdminArtistCollectRequest request) {
-        return ResponseEntity.ok(adminService.collectArtist(request, BotApiKeyAuthenticationFilter.isBot(authentication)));
+        boolean isBot = BotApiKeyAuthenticationFilter.isBot(authentication);
+        return ResponseEntity.ok(adminService.collectArtist(request, isBot));
     }
 
     @Operation(summary = "KOPIS ID 기반 공연 동기 수집")

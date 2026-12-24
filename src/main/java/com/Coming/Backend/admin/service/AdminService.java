@@ -936,7 +936,8 @@ public class AdminService {
                 if (existing.isPresent()) {
                     Artist artist = existing.get();
                     return new PipelineArtistCollectResult(
-                            false, artist.getId(), artist.getMbid(), artist.getName(), null, null, "already_exists");
+                            false, artist.getId(), artist.getMbid(), artist.getName(),
+                            null, null, "already_exists");
                 }
             }
             return dataPipelineClient.collectArtist(mbid);
