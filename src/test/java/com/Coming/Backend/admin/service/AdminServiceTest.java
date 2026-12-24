@@ -921,6 +921,26 @@ class AdminServiceTest {
     }
 
     @Test
+    void should_save_requester_id_as_created_by_when_concert_created() {
+        // given
+        AdminConcertCreateRequest request = new AdminConcertCreateRequest(
+                "아이유 콘서트", "아이유",
+                LocalDate.now().plusDays(10), LocalDate.now().plusDays(12),
+                "올림픽공원 체조경기장", null,
+                null, null, null, null
+        );
+        givenSaveReturnsConcertWithId(CONCERT_ID);
+
+        // when
+        adminService.createConcert(ADMIN_ID, request);
+
+        // then
+        ArgumentCaptor<Concert> captor = ArgumentCaptor.forClass(Concert.class);
+        verify(concertRepository).save(captor.capture());
+        assertThat(captor.getValue().getCreatedBy()).isEqualTo(ADMIN_ID);
+    }
+
+    @Test
     void should_throw_concert_already_exists_when_duplicate_title_and_period_given() {
         // given
         LocalDate startDate = LocalDate.now().plusDays(10);

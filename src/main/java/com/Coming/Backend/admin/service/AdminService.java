@@ -553,6 +553,7 @@ public class AdminService {
                 .viewCount(0L)
                 .kopisUpdateDate(LocalDate.now())
                 .ticketOpenAt(request.ticketOpenAt())
+                .createdBy(adminId)
                 .build();
         Concert saved = concertRepository.save(concert);
         if (posterPlan != null) {
