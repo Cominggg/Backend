@@ -63,17 +63,18 @@ public class ImageUploadService {
      * 업로드 기록을 PENDING으로 만들고 스테이징 키에 대한 presigned PUT URL을 발급한다. 객체 키는 서버가 정하고,
      * URL에는 Content-Type과 size(정확한 바이트 수)를 Content-Length로 서명한다.
      *
-     * @throws UploadForbiddenException             ADMIN 전용 purpose를 일반 회원이 요청한 경우
+     * @param isBot 수집 봇(ROLE_BOT) 인증 요청인지. 봇 계정의 DB 역할은 USER라 역할로 구분할 수 없다
+     * @throws UploadForbiddenException             ADMIN 전용 purpose를 일반 회원이 요청했거나, 수집 봇이 CONCERT_POSTER 밖을 요청한 경우
      * @throws UploadNotOpenException               공개 시각 전에 회원 사진(PROFILE·POST)을 요청한 경우
      * @throws UploadContentTypeNotAllowedException contentType이 허용 형식이 아닌 경우
      * @throws UploadSizeExceededException          size가 purpose별 상한을 넘는 경우
      * @throws UploadLimitExceededException         최근 24시간 발급 건수가 한도에 이른 경우
      */
     @Transactional
-    public UploadCreateResponse create(Long userId, UploadCreateRequest request) {
+    public UploadCreateResponse create(Long userId, boolean isBot, UploadCreateRequest request) {
         userStatusValidator.validateWritable(userId);
         UploadPurpose purpose = request.purpose();
-        if (purpose.isAdminOnly() && !isAdmin(userId)) {
+        if (isBot ? purpose != UploadPurpose.CONCERT_POSTER : purpose.isAdminOnly() && !isAdmin(userId)) {
             throw new UploadForbiddenException();
         }
         if (!purpose.isAdminOnly() && !userUploadOpenPolicy.isOpen()) {

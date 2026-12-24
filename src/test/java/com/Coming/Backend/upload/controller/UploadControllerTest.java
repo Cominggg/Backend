@@ -65,7 +65,7 @@ class UploadControllerTest {
     @Test
     void should_return_201_with_upload_url_when_upload_created() throws Exception {
         // given
-        given(imageUploadService.create(isNull(), eq(new UploadCreateRequest(UploadPurpose.POST, "image/webp", 482113L))))
+        given(imageUploadService.create(isNull(), eq(false), eq(new UploadCreateRequest(UploadPurpose.POST, "image/webp", 482113L))))
                 .willReturn(new UploadCreateResponse(UPLOAD_ID, "https://r2.example/put?X-Amz-Signature=abc",
                         Map.of("Content-Type", "image/webp"), LocalDateTime.of(2026, 12, 8, 14, 10, 0)));
 
@@ -108,7 +108,7 @@ class UploadControllerTest {
     @Test
     void should_return_400_when_content_type_not_allowed() throws Exception {
         // given
-        given(imageUploadService.create(isNull(), any())).willThrow(new UploadContentTypeNotAllowedException());
+        given(imageUploadService.create(isNull(), eq(false), any())).willThrow(new UploadContentTypeNotAllowedException());
 
         // when & then
         createUpload("{\"purpose\":\"POST\",\"contentType\":\"image/gif\",\"size\":1000}")
@@ -120,7 +120,7 @@ class UploadControllerTest {
     @Test
     void should_return_400_when_size_exceeded() throws Exception {
         // given
-        given(imageUploadService.create(isNull(), any())).willThrow(new UploadSizeExceededException());
+        given(imageUploadService.create(isNull(), eq(false), any())).willThrow(new UploadSizeExceededException());
 
         // when & then
         createUpload("{\"purpose\":\"POST\",\"contentType\":\"image/webp\",\"size\":3000000}")
@@ -131,7 +131,7 @@ class UploadControllerTest {
     @Test
     void should_return_403_forbidden_when_user_requests_admin_only_purpose() throws Exception {
         // given
-        given(imageUploadService.create(isNull(), any())).willThrow(new UploadForbiddenException());
+        given(imageUploadService.create(isNull(), eq(false), any())).willThrow(new UploadForbiddenException());
 
         // when & then
         createUpload("{\"purpose\":\"NOTICE\",\"contentType\":\"image/webp\",\"size\":1000}")
@@ -142,7 +142,7 @@ class UploadControllerTest {
     @Test
     void should_return_403_user_suspended_when_suspended_user_requests_upload() throws Exception {
         // given
-        given(imageUploadService.create(isNull(), any())).willThrow(new UserSuspendedException(null, null));
+        given(imageUploadService.create(isNull(), eq(false), any())).willThrow(new UserSuspendedException(null, null));
 
         // when & then
         createUpload("{\"purpose\":\"POST\",\"contentType\":\"image/webp\",\"size\":1000}")
@@ -153,7 +153,7 @@ class UploadControllerTest {
     @Test
     void should_return_429_when_upload_limit_exceeded() throws Exception {
         // given
-        given(imageUploadService.create(isNull(), any())).willThrow(new UploadLimitExceededException());
+        given(imageUploadService.create(isNull(), eq(false), any())).willThrow(new UploadLimitExceededException());
 
         // when & then
         createUpload("{\"purpose\":\"POST\",\"contentType\":\"image/webp\",\"size\":1000}")
