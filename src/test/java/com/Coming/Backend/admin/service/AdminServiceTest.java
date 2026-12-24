@@ -1959,12 +1959,78 @@ class AdminServiceTest {
         given(dataPipelineClient.collectArtist("some-mbid-123")).willReturn(result);
 
         // when
-        PipelineArtistCollectResult actual = adminService.collectArtist(request);
+        PipelineArtistCollectResult actual = adminService.collectArtist(request, false);
 
         // then
         verify(dataPipelineClient).collectArtist("some-mbid-123");
         verify(artistCollectLockRepository).unlock("some-mbid-123", "lock-token");
         assertThat(actual.success()).isTrue();
+    }
+
+    @Test
+    void should_return_already_exists_without_calling_data_when_bot_requests_existing_mbid() {
+        // given
+        AdminArtistCollectRequest request = new AdminArtistCollectRequest("some-mbid-123");
+        Artist artist = Artist.builder().id(7L).mbid("some-mbid-123").name("IU").build();
+        given(artistCollectLockRepository.tryLock("some-mbid-123")).willReturn("lock-token");
+        given(artistRepository.findByMbid("some-mbid-123")).willReturn(Optional.of(artist));
+
+        // when
+        PipelineArtistCollectResult actual = adminService.collectArtist(request, true);
+
+        // then
+        assertThat(actual).isEqualTo(new PipelineArtistCollectResult(
+                false, 7L, "some-mbid-123", "IU", null, null, "already_exists"));
+        verify(dataPipelineClient, never()).collectArtist(any());
+        verify(artistCollectLockRepository).unlock("some-mbid-123", "lock-token");
+    }
+
+    @Test
+    void should_call_data_when_bot_requests_new_mbid() {
+        // given
+        AdminArtistCollectRequest request = new AdminArtistCollectRequest("some-mbid-123");
+        PipelineArtistCollectResult result = new PipelineArtistCollectResult(
+                true, 1L, "some-mbid-123", "IU", null, List.of(), null);
+        given(artistCollectLockRepository.tryLock("some-mbid-123")).willReturn("lock-token");
+        given(artistRepository.findByMbid("some-mbid-123")).willReturn(Optional.empty());
+        given(dataPipelineClient.collectArtist("some-mbid-123")).willReturn(result);
+
+        // when
+        PipelineArtistCollectResult actual = adminService.collectArtist(request, true);
+
+        // then
+        assertThat(actual).isEqualTo(result);
+        verify(artistCollectLockRepository).unlock("some-mbid-123", "lock-token");
+    }
+
+    @Test
+    void should_call_data_without_existence_check_when_admin_requests_existing_mbid() {
+        // given
+        AdminArtistCollectRequest request = new AdminArtistCollectRequest("some-mbid-123");
+        PipelineArtistCollectResult result = new PipelineArtistCollectResult(
+                true, 7L, "some-mbid-123", "IU", null, List.of(), null);
+        given(artistCollectLockRepository.tryLock("some-mbid-123")).willReturn("lock-token");
+        given(dataPipelineClient.collectArtist("some-mbid-123")).willReturn(result);
+
+        // when
+        PipelineArtistCollectResult actual = adminService.collectArtist(request, false);
+
+        // then
+        assertThat(actual).isEqualTo(result);
+        verify(artistRepository, never()).findByMbid(any());
+    }
+
+    @Test
+    void should_throw_pipeline_conflict_without_existence_check_when_bot_lock_already_held() {
+        // given
+        AdminArtistCollectRequest request = new AdminArtistCollectRequest("some-mbid-123");
+        given(artistCollectLockRepository.tryLock("some-mbid-123")).willReturn(null);
+
+        // when & then
+        assertThatThrownBy(() -> adminService.collectArtist(request, true))
+                .isInstanceOf(PipelineConflictException.class);
+        verify(artistRepository, never()).findByMbid(any());
+        verify(dataPipelineClient, never()).collectArtist(any());
     }
 
     @Test
@@ -1974,7 +2040,7 @@ class AdminServiceTest {
         given(artistCollectLockRepository.tryLock("some-mbid-123")).willReturn(null);
 
         // when & then
-        assertThatThrownBy(() -> adminService.collectArtist(request))
+        assertThatThrownBy(() -> adminService.collectArtist(request, false))
                 .isInstanceOf(PipelineConflictException.class);
         verify(dataPipelineClient, never()).collectArtist(any());
         verify(artistCollectLockRepository, never()).unlock(any(), any());
@@ -1989,7 +2055,7 @@ class AdminServiceTest {
                 .willThrow(new PipelineConflictException());
 
         // when & then
-        assertThatThrownBy(() -> adminService.collectArtist(request))
+        assertThatThrownBy(() -> adminService.collectArtist(request, false))
                 .isInstanceOf(PipelineConflictException.class);
         verify(artistCollectLockRepository).unlock("some-mbid-123", "lock-token");
     }
@@ -2006,7 +2072,7 @@ class AdminServiceTest {
                 .given(artistCollectLockRepository).unlock("some-mbid-123", "lock-token");
 
         // when
-        PipelineArtistCollectResult actual = adminService.collectArtist(request);
+        PipelineArtistCollectResult actual = adminService.collectArtist(request, false);
 
         // then - unlock 실패가 성공 결과를 가리지 않는다
         assertThat(actual.success()).isTrue();
@@ -2023,7 +2089,7 @@ class AdminServiceTest {
                 .given(artistCollectLockRepository).unlock("some-mbid-123", "lock-token");
 
         // when & then - unlock 실패가 원래 예외(PipelineTimeoutException)를 가리지 않는다
-        assertThatThrownBy(() -> adminService.collectArtist(request))
+        assertThatThrownBy(() -> adminService.collectArtist(request, false))
                 .isInstanceOf(PipelineTimeoutException.class);
     }
 

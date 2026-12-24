@@ -920,16 +920,25 @@ public class AdminService {
     /**
      * MBID 기반으로 아티스트를 동기 수집한다. 수집 결과를 반환한다.
      * 동일 MBID에 대한 요청이 이미 처리 중이면 Data 파이프라인까지 가지 않고 즉시 거부한다.
+     * 수집 봇 요청은 잠금 안에서 기존 MBID를 확인해, 있으면 Data를 부르지 않고 already_exists를 반환한다.
      *
      * @throws PipelineConflictException 동일 MBID에 대한 수집 요청이 이미 처리 중인 경우
      */
-    public PipelineArtistCollectResult collectArtist(AdminArtistCollectRequest request) {
+    public PipelineArtistCollectResult collectArtist(AdminArtistCollectRequest request, boolean isBot) {
         String mbid = request.mbid();
         String lockToken = artistCollectLockRepository.tryLock(mbid);
         if (lockToken == null) {
             throw new PipelineConflictException();
         }
         try {
+            if (isBot) {
+                Optional<Artist> existing = artistRepository.findByMbid(mbid);
+                if (existing.isPresent()) {
+                    Artist artist = existing.get();
+                    return new PipelineArtistCollectResult(
+                            false, artist.getId(), artist.getMbid(), artist.getName(), null, null, "already_exists");
+                }
+            }
             return dataPipelineClient.collectArtist(mbid);
         } finally {
             try {

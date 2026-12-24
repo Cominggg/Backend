@@ -2,6 +2,7 @@ package com.Coming.Backend.admin.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.BDDMockito.given;
@@ -547,7 +548,7 @@ class AdminControllerTest {
                     "mbid": "some-mbid-123"
                 }
                 """;
-        given(adminService.collectArtist(any(AdminArtistCollectRequest.class)))
+        given(adminService.collectArtist(any(AdminArtistCollectRequest.class), anyBoolean()))
                 .willReturn(new PipelineArtistCollectResult(true, 1L, "some-mbid-123", "IU", null, List.of(), null));
 
         // when & then
