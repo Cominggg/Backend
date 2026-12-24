@@ -2,6 +2,7 @@ package com.Coming.Backend.admin.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.BDDMockito.given;
@@ -18,6 +19,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.Coming.Backend.concert.exception.ConcertPosterInvalidException;
+import com.Coming.Backend.admin.exception.BotAccountProtectedException;
 import com.Coming.Backend.admin.dto.AdminArtistCollectRequest;
 import com.Coming.Backend.admin.dto.AdminArtistDetailResponse;
 import com.Coming.Backend.admin.dto.AdminArtistSearchResult;
@@ -546,7 +548,7 @@ class AdminControllerTest {
                     "mbid": "some-mbid-123"
                 }
                 """;
-        given(adminService.collectArtist(any(AdminArtistCollectRequest.class)))
+        given(adminService.collectArtist(any(AdminArtistCollectRequest.class), anyBoolean()))
                 .willReturn(new PipelineArtistCollectResult(true, 1L, "some-mbid-123", "IU", null, List.of(), null));
 
         // when & then
@@ -1328,6 +1330,17 @@ class AdminControllerTest {
 
         // then
         verify(adminService).withdrawUser(USER_ID);
+    }
+
+    @Test
+    void should_return_403_when_withdraw_user_is_collector_bot() throws Exception {
+        // given
+        willThrow(new BotAccountProtectedException()).given(adminService).withdrawUser(USER_ID);
+
+        // when & then
+        mockMvc.perform(delete("/api/admin/users/{id}", USER_ID))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
     }
 
     @Test

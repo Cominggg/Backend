@@ -8,10 +8,13 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.util.List;
+import java.util.Optional;
 
 public interface ArtistRepository extends JpaRepository<Artist, Long> {
 
     boolean existsByMbid(String mbid);
+
+    Optional<Artist> findByMbid(String mbid);
 
     // ── name 검색 (alias 포함) ──────────────────────────────────────────────
 

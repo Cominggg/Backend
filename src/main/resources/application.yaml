@@ -131,6 +131,10 @@ r2:
 image:
   user-upload-open-at: ${IMAGE_USER_UPLOAD_OPEN_AT:2027-01-09T00:00:00}
 
+# 수집 봇 키의 SHA-256 소문자 16진수. 비어 있으면 봇 인증만 꺼진다 (auth-policy.md "수집 봇 인증")
+bot:
+  api-key-hash: ${BOT_API_KEY_HASH:}
+
 rate-limit:
   capacity: 20
   refill-tokens: 10

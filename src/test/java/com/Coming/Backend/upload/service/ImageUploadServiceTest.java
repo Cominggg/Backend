@@ -104,7 +104,7 @@ class ImageUploadServiceTest {
                 .willReturn(new PresignedUpload("https://r2.example/put", Instant.parse("2026-12-08T05:10:00.123Z")));
 
         // when
-        UploadCreateResponse response = imageUploadService.create(USER_ID, request);
+        UploadCreateResponse response = imageUploadService.create(USER_ID, false, request);
 
         // then
         ArgumentCaptor<ImageUpload> captor = ArgumentCaptor.forClass(ImageUpload.class);
@@ -133,7 +133,7 @@ class ImageUploadServiceTest {
                 .willReturn(new PresignedUpload("https://r2.example/put", Instant.now()));
 
         // when
-        imageUploadService.create(USER_ID, request);
+        imageUploadService.create(USER_ID, false, request);
 
         // then
         ArgumentCaptor<ImageUpload> captor = ArgumentCaptor.forClass(ImageUpload.class);
@@ -148,7 +148,7 @@ class ImageUploadServiceTest {
         given(userRepository.findById(USER_ID)).willReturn(Optional.of(user(UserRole.USER)));
 
         // when & then
-        assertThatThrownBy(() -> imageUploadService.create(USER_ID, request))
+        assertThatThrownBy(() -> imageUploadService.create(USER_ID, false, request))
                 .isInstanceOf(BusinessException.class)
                 .hasMessage(ErrorCode.FORBIDDEN.getMessage());
         verify(imageUploadRepository, never()).save(any());
@@ -162,7 +162,7 @@ class ImageUploadServiceTest {
         given(userUploadOpenPolicy.isOpen()).willReturn(false);
 
         // when & then
-        assertThatThrownBy(() -> imageUploadService.create(USER_ID, request))
+        assertThatThrownBy(() -> imageUploadService.create(USER_ID, false, request))
                 .isInstanceOf(BusinessException.class)
                 .hasMessage(ErrorCode.UPLOAD_NOT_OPEN.getMessage());
         verify(imageUploadRepository, never()).save(any());
@@ -180,10 +180,56 @@ class ImageUploadServiceTest {
                 .willReturn(new PresignedUpload("https://r2.example/put", Instant.now()));
 
         // when
-        UploadCreateResponse response = imageUploadService.create(USER_ID, request);
+        UploadCreateResponse response = imageUploadService.create(USER_ID, false, request);
 
         // then
         assertThat(response.uploadId()).isEqualTo(UPLOAD_ID);
+    }
+
+    @Test
+    void should_issue_concert_poster_upload_when_bot_requests_even_though_db_role_is_user() {
+        // given
+        UploadCreateRequest request = new UploadCreateRequest(UploadPurpose.CONCERT_POSTER, "image/webp", 1000L);
+        given(imageUploadRepository.countByUserIdAndCreatedAtAfter(eq(USER_ID), any())).willReturn(0L);
+        given(imageUploadRepository.save(any(ImageUpload.class))).willAnswer(invocation -> withId(invocation.getArgument(0)));
+        given(imageStorage.presignPut(anyString(), anyString(), anyLong(), any()))
+                .willReturn(new PresignedUpload("https://r2.example/put", Instant.now()));
+
+        // when
+        UploadCreateResponse response = imageUploadService.create(USER_ID, true, request);
+
+        // then
+        assertThat(response.uploadId()).isEqualTo(UPLOAD_ID);
+        verify(userRepository, never()).findById(any());
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = UploadPurpose.class, names = {"NOTICE", "PROFILE", "POST"})
+    void should_throw_forbidden_when_bot_requests_purpose_other_than_concert_poster_even_after_open_time(
+            UploadPurpose purpose) {
+        // given
+        UploadCreateRequest request = new UploadCreateRequest(purpose, "image/webp", 1000L);
+        lenient().when(userUploadOpenPolicy.isOpen()).thenReturn(true);
+
+        // when & then
+        assertThatThrownBy(() -> imageUploadService.create(USER_ID, true, request))
+                .isInstanceOf(BusinessException.class)
+                .hasMessage(ErrorCode.FORBIDDEN.getMessage());
+        verify(imageUploadRepository, never()).save(any());
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = UploadPurpose.class, names = {"PROFILE", "POST"})
+    void should_throw_forbidden_not_upload_not_open_when_bot_requests_member_photo_before_open_time(
+            UploadPurpose purpose) {
+        // given
+        UploadCreateRequest request = new UploadCreateRequest(purpose, "image/webp", 1000L);
+        lenient().when(userUploadOpenPolicy.isOpen()).thenReturn(false);
+
+        // when & then
+        assertThatThrownBy(() -> imageUploadService.create(USER_ID, true, request))
+                .isInstanceOf(BusinessException.class)
+                .hasMessage(ErrorCode.FORBIDDEN.getMessage());
     }
 
     @Test
@@ -193,7 +239,7 @@ class ImageUploadServiceTest {
         willThrow(new UserSuspendedException(null, null)).given(userStatusValidator).validateWritable(USER_ID);
 
         // when & then
-        assertThatThrownBy(() -> imageUploadService.create(USER_ID, request))
+        assertThatThrownBy(() -> imageUploadService.create(USER_ID, false, request))
                 .isInstanceOf(UserSuspendedException.class);
         verify(imageUploadRepository, never()).save(any());
     }
@@ -204,7 +250,7 @@ class ImageUploadServiceTest {
         UploadCreateRequest request = new UploadCreateRequest(UploadPurpose.POST, "image/gif", 1000L);
 
         // when & then
-        assertThatThrownBy(() -> imageUploadService.create(USER_ID, request))
+        assertThatThrownBy(() -> imageUploadService.create(USER_ID, false, request))
                 .isInstanceOf(BusinessException.class)
                 .hasMessage(ErrorCode.UPLOAD_CONTENT_TYPE_NOT_ALLOWED.getMessage());
     }
@@ -215,7 +261,7 @@ class ImageUploadServiceTest {
         UploadCreateRequest request = new UploadCreateRequest(UploadPurpose.PROFILE, "image/webp", TWO_MB + 1);
 
         // when & then
-        assertThatThrownBy(() -> imageUploadService.create(USER_ID, request))
+        assertThatThrownBy(() -> imageUploadService.create(USER_ID, false, request))
                 .isInstanceOf(BusinessException.class)
                 .hasMessage(ErrorCode.UPLOAD_SIZE_EXCEEDED.getMessage());
     }
@@ -227,7 +273,7 @@ class ImageUploadServiceTest {
         given(userRepository.findById(USER_ID)).willReturn(Optional.of(user(UserRole.ADMIN)));
 
         // when & then
-        assertThatThrownBy(() -> imageUploadService.create(USER_ID, request))
+        assertThatThrownBy(() -> imageUploadService.create(USER_ID, false, request))
                 .isInstanceOf(BusinessException.class)
                 .hasMessage(ErrorCode.UPLOAD_SIZE_EXCEEDED.getMessage());
     }
@@ -239,7 +285,7 @@ class ImageUploadServiceTest {
         given(imageUploadRepository.countByUserIdAndCreatedAtAfter(eq(USER_ID), any())).willReturn(100L);
 
         // when & then
-        assertThatThrownBy(() -> imageUploadService.create(USER_ID, request))
+        assertThatThrownBy(() -> imageUploadService.create(USER_ID, false, request))
                 .isInstanceOf(BusinessException.class)
                 .hasMessage(ErrorCode.UPLOAD_LIMIT_EXCEEDED.getMessage());
         verify(imageUploadRepository, never()).save(any());
@@ -253,7 +299,7 @@ class ImageUploadServiceTest {
         LocalDateTime before = LocalDateTime.now().minusHours(24);
 
         // when
-        assertThatThrownBy(() -> imageUploadService.create(USER_ID, request));
+        assertThatThrownBy(() -> imageUploadService.create(USER_ID, false, request));
 
         // then
         ArgumentCaptor<LocalDateTime> captor = ArgumentCaptor.forClass(LocalDateTime.class);
