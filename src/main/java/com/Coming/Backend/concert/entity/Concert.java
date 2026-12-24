@@ -69,6 +69,10 @@ public class Concert {
     @Column(name = "ticket_open_at")
     private LocalDateTime ticketOpenAt;
 
+    /** 직접 등록한 관리자·수집 봇의 회원 번호. KOPIS 수집분과 V52 이전 행은 null. */
+    @Column(name = "created_by", updatable = false)
+    private Long createdBy;
+
     public void markFetchAttempted(LocalDateTime at) {
         this.fetchAttemptedAt = at;
     }

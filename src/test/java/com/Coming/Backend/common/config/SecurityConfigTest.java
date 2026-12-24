@@ -8,6 +8,7 @@ import com.Coming.Backend.auth.oauth2.CustomOAuth2UserService;
 import com.Coming.Backend.auth.oauth2.OAuth2FailureHandler;
 import com.Coming.Backend.auth.oauth2.OAuth2SuccessHandler;
 import com.Coming.Backend.auth.repository.BlacklistRepository;
+import com.Coming.Backend.auth.repository.UserRepository;
 import com.Coming.Backend.common.discord.DiscordNotifier;
 import io.github.bucket4j.distributed.proxy.ProxyManager;
 import org.junit.jupiter.api.BeforeEach;
@@ -50,6 +51,9 @@ class SecurityConfigTest {
     @Mock
     private DiscordNotifier discordNotifier;
 
+    @Mock
+    private UserRepository userRepository;
+
     private SecurityConfig securityConfig;
     private MockHttpServletRequest request;
     private MockHttpServletResponse response;
@@ -58,7 +62,7 @@ class SecurityConfigTest {
     void setUp() {
         securityConfig = new SecurityConfig(jwtProvider, blacklistRepository, oAuth2UserService,
                 oAuth2SuccessHandler, oAuth2FailureHandler, objectMapper, environment,
-                rateLimitProxyManager, discordNotifier);
+                rateLimitProxyManager, discordNotifier, userRepository);
         request = new MockHttpServletRequest();
         response = new MockHttpServletResponse();
     }

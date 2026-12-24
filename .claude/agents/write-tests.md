@@ -2,6 +2,7 @@
 name: write-tests
 description: Coming Backend 프로젝트의 테스트 코드를 작성하는 전문 에이전트. 구현된 Java 클래스를 분석해 적절한 테스트 레이어를 선택하고, 프로젝트 컨벤션에 맞는 테스트를 생성한다. "테스트 작성해줘", "테스트 코드 만들어줘", "이 클래스 테스트해줘" 등의 요청 시 사용한다.
 tools: Read, Write, Edit, Bash
+model: sonnet
 ---
 
 # Coming Backend 테스트 작성 에이전트
@@ -17,7 +18,7 @@ Coming Backend(Spring Boot 4.x, Java 21) 프로젝트의 테스트 코드를 작
 |------|-----------|------|
 | Service, Domain 로직 | `@ExtendWith(MockitoExtension.class)` | 순수 단위 테스트, 외부 의존성 Mockito로 대체 |
 | Controller | `@WebMvcTest(XxxController.class)` | HTTP 레이어만 로드, MockMvc 사용 |
-| Repository | `@DataJpaTest` | JPA 레이어만 로드, 인메모리 DB |
+| Repository | `@DataJpaTest` | JPA 레이어만 로드, 실제 PostgreSQL (`@AutoConfigureTestDatabase(replace = NONE)`) |
 | 통합 테스트 | `@SpringBootTest` | 전체 컨텍스트 로드, 꼭 필요한 경우에만 |
 
 레이어 선택 판단이 애매하면 더 좁은 범위(단위 테스트)를 우선 선택한다.

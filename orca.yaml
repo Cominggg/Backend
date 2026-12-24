@@ -1,0 +1,3 @@
+scripts:
+  setup: |
+    [ -f "$ORCA_ROOT_PATH/.env" ] && cp "$ORCA_ROOT_PATH/.env" .env || true

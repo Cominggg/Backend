@@ -33,6 +33,7 @@ import com.Coming.Backend.admin.dto.AdminReportDetailResponse;
 import com.Coming.Backend.admin.dto.AdminReportListItemResponse;
 import com.Coming.Backend.admin.dto.AdminReportStatusUpdateRequest;
 import com.Coming.Backend.admin.service.AdminService;
+import com.Coming.Backend.auth.bot.BotApiKeyAuthenticationFilter;
 import com.Coming.Backend.common.response.PageResponse;
 import com.Coming.Backend.inquiry.entity.InquiryStatus;
 import com.Coming.Backend.inquiry.entity.InquiryType;
@@ -47,6 +48,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import java.util.List;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -369,8 +371,10 @@ public class AdminController {
     @ApiResponse(responseCode = "409", description = "PIPELINE_CONFLICT")
     @ApiResponse(responseCode = "504", description = "PIPELINE_TIMEOUT")
     @PostMapping("/data/collect/artists")
-    public ResponseEntity<PipelineArtistCollectResult> collectArtist(@RequestBody @Valid AdminArtistCollectRequest request) {
-        return ResponseEntity.ok(adminService.collectArtist(request));
+    public ResponseEntity<PipelineArtistCollectResult> collectArtist(
+            Authentication authentication, @RequestBody @Valid AdminArtistCollectRequest request) {
+        boolean isBot = BotApiKeyAuthenticationFilter.isBot(authentication);
+        return ResponseEntity.ok(adminService.collectArtist(request, isBot));
     }
 
     @Operation(summary = "KOPIS ID 기반 공연 동기 수집")

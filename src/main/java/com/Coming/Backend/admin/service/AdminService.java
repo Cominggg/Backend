@@ -35,12 +35,14 @@ import com.Coming.Backend.admin.dto.AdminPendingConcertResponse;
 import com.Coming.Backend.admin.dto.AdminReportDetailResponse;
 import com.Coming.Backend.admin.dto.AdminReportListItemResponse;
 import com.Coming.Backend.admin.dto.AdminReportStatusUpdateRequest;
+import com.Coming.Backend.admin.exception.BotAccountProtectedException;
 import com.Coming.Backend.admin.exception.PipelineConflictException;
 import com.Coming.Backend.admin.repository.ArtistCollectLockRepository;
 import com.Coming.Backend.artist.entity.Artist;
 import com.Coming.Backend.artist.entity.ArtistAlias;
 import com.Coming.Backend.artist.entity.ArtistUrl;
 import com.Coming.Backend.auth.entity.UserStatus;
+import com.Coming.Backend.auth.bot.BotApiKeyAuthenticationFilter;
 import com.Coming.Backend.auth.exception.UserNotFoundException;
 import com.Coming.Backend.auth.service.ProfileImageService;
 import com.Coming.Backend.auth.service.SuspensionService;
@@ -477,9 +479,15 @@ public class AdminService {
 
     /**
      * 로그인할 수 없는 정지 회원의 이메일 요청 등으로 관리자가 대신 탈퇴 처리한다. 본인 탈퇴와 같은 로직을 쓴다.
+     * 수집 봇 계정은 탈퇴하면 봇 인증이 영구히 꺼지므로 거부한다.
+     *
+     * @throws BotAccountProtectedException 대상이 수집 봇 계정(provider=service)
      */
     @Transactional
     public void withdrawUser(Long userId) {
+        userRepository.findById(userId)
+                .filter(u -> BotApiKeyAuthenticationFilter.BOT_PROVIDER.equals(u.getProvider()))
+                .ifPresent(u -> { throw new BotAccountProtectedException(); });
         withdrawalService.withdraw(userId);
     }
 
@@ -553,6 +561,7 @@ public class AdminService {
                 .viewCount(0L)
                 .kopisUpdateDate(LocalDate.now())
                 .ticketOpenAt(request.ticketOpenAt())
+                .createdBy(adminId)
                 .build();
         Concert saved = concertRepository.save(concert);
         if (posterPlan != null) {
@@ -911,16 +920,26 @@ public class AdminService {
     /**
      * MBID 기반으로 아티스트를 동기 수집한다. 수집 결과를 반환한다.
      * 동일 MBID에 대한 요청이 이미 처리 중이면 Data 파이프라인까지 가지 않고 즉시 거부한다.
+     * 수집 봇 요청은 잠금 안에서 기존 MBID를 확인해, 있으면 Data를 부르지 않고 already_exists를 반환한다.
      *
      * @throws PipelineConflictException 동일 MBID에 대한 수집 요청이 이미 처리 중인 경우
      */
-    public PipelineArtistCollectResult collectArtist(AdminArtistCollectRequest request) {
+    public PipelineArtistCollectResult collectArtist(AdminArtistCollectRequest request, boolean isBot) {
         String mbid = request.mbid();
         String lockToken = artistCollectLockRepository.tryLock(mbid);
         if (lockToken == null) {
             throw new PipelineConflictException();
         }
         try {
+            if (isBot) {
+                Optional<Artist> existing = artistRepository.findByMbid(mbid);
+                if (existing.isPresent()) {
+                    Artist artist = existing.get();
+                    return new PipelineArtistCollectResult(
+                            false, artist.getId(), artist.getMbid(), artist.getName(),
+                            null, null, "already_exists");
+                }
+            }
             return dataPipelineClient.collectArtist(mbid);
         } finally {
             try {
