@@ -35,6 +35,7 @@ import com.Coming.Backend.admin.dto.DataConcertSearchResult;
 import com.Coming.Backend.admin.dto.PipelineArtistCollectResult;
 import com.Coming.Backend.admin.dto.PipelineConcertCollectResult;
 import com.Coming.Backend.admin.dto.AdminArtistDetailResponse;
+import com.Coming.Backend.admin.exception.BotAccountProtectedException;
 import com.Coming.Backend.admin.exception.PipelineConflictException;
 import com.Coming.Backend.admin.exception.PipelineTimeoutException;
 import com.Coming.Backend.admin.repository.ArtistCollectLockRepository;
@@ -2929,6 +2930,19 @@ class AdminServiceTest {
 
         // then
         verify(withdrawalService).withdraw(USER_ID);
+    }
+
+    @Test
+    void should_throw_forbidden_without_withdrawing_when_withdraw_user_is_collector_bot() {
+        // given
+        User bot = User.builder().id(USER_ID).role(UserRole.USER).status(UserStatus.ACTIVE)
+                .provider("service").providerId("collector-bot").build();
+        given(userRepository.findById(USER_ID)).willReturn(Optional.of(bot));
+
+        // when & then
+        assertThatThrownBy(() -> adminService.withdrawUser(USER_ID))
+                .isInstanceOf(BotAccountProtectedException.class);
+        verify(withdrawalService, never()).withdraw(any());
     }
 
     // -------------------------------------------------------------------------

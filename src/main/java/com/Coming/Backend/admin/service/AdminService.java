@@ -35,12 +35,14 @@ import com.Coming.Backend.admin.dto.AdminPendingConcertResponse;
 import com.Coming.Backend.admin.dto.AdminReportDetailResponse;
 import com.Coming.Backend.admin.dto.AdminReportListItemResponse;
 import com.Coming.Backend.admin.dto.AdminReportStatusUpdateRequest;
+import com.Coming.Backend.admin.exception.BotAccountProtectedException;
 import com.Coming.Backend.admin.exception.PipelineConflictException;
 import com.Coming.Backend.admin.repository.ArtistCollectLockRepository;
 import com.Coming.Backend.artist.entity.Artist;
 import com.Coming.Backend.artist.entity.ArtistAlias;
 import com.Coming.Backend.artist.entity.ArtistUrl;
 import com.Coming.Backend.auth.entity.UserStatus;
+import com.Coming.Backend.auth.bot.BotApiKeyAuthenticationFilter;
 import com.Coming.Backend.auth.exception.UserNotFoundException;
 import com.Coming.Backend.auth.service.ProfileImageService;
 import com.Coming.Backend.auth.service.SuspensionService;
@@ -477,9 +479,15 @@ public class AdminService {
 
     /**
      * 로그인할 수 없는 정지 회원의 이메일 요청 등으로 관리자가 대신 탈퇴 처리한다. 본인 탈퇴와 같은 로직을 쓴다.
+     * 수집 봇 계정은 탈퇴하면 봇 인증이 영구히 꺼지므로 거부한다.
+     *
+     * @throws BotAccountProtectedException 대상이 수집 봇 계정(provider=service)
      */
     @Transactional
     public void withdrawUser(Long userId) {
+        userRepository.findById(userId)
+                .filter(u -> BotApiKeyAuthenticationFilter.BOT_PROVIDER.equals(u.getProvider()))
+                .ifPresent(u -> { throw new BotAccountProtectedException(); });
         withdrawalService.withdraw(userId);
     }
 

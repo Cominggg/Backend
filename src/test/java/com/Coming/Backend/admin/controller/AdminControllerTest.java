@@ -18,6 +18,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.Coming.Backend.concert.exception.ConcertPosterInvalidException;
+import com.Coming.Backend.admin.exception.BotAccountProtectedException;
 import com.Coming.Backend.admin.dto.AdminArtistCollectRequest;
 import com.Coming.Backend.admin.dto.AdminArtistDetailResponse;
 import com.Coming.Backend.admin.dto.AdminArtistSearchResult;
@@ -1328,6 +1329,17 @@ class AdminControllerTest {
 
         // then
         verify(adminService).withdrawUser(USER_ID);
+    }
+
+    @Test
+    void should_return_403_when_withdraw_user_is_collector_bot() throws Exception {
+        // given
+        willThrow(new BotAccountProtectedException()).given(adminService).withdrawUser(USER_ID);
+
+        // when & then
+        mockMvc.perform(delete("/api/admin/users/{id}", USER_ID))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
     }
 
     @Test

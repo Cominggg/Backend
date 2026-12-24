@@ -168,6 +168,28 @@ class BotSecurityChainIntegrationTest {
     }
 
     @ParameterizedTest
+    @MethodSource("bypassAttempts")
+    void should_not_pass_when_bot_calls_path_variant_of_allowed_api(HttpMethod method, String uri) throws Exception {
+        // given
+        MockHttpServletRequestBuilder request = build(method, uri, null).header(BotApiKeyAuthenticationFilter.HEADER, KEY);
+
+        // when
+        int status = mockMvc.perform(request).andReturn().getResponse().getStatus();
+
+        // then
+        assertThat(status / 100).as("%s %s", method, uri).isNotEqualTo(2);
+    }
+
+    static Stream<Arguments> bypassAttempts() {
+        return Stream.of(
+                Arguments.of(HttpMethod.GET, "/api/admin/concerts/pending/"),
+                Arguments.of(HttpMethod.GET, "/api/Admin/concerts/pending"),
+                Arguments.of(HttpMethod.PUT, "/api/admin/concerts/1%2Fstate"),
+                Arguments.of(HttpMethod.HEAD, "/api/admin/users")
+        );
+    }
+
+    @ParameterizedTest
     @MethodSource("allowedApis")
     void should_return_unauthorized_when_bot_key_wrong(HttpMethod method, String uri, String body) throws Exception {
         // given
