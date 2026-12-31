@@ -17,6 +17,7 @@ public record PostSummaryResponse(
         Long coverConcertId,
         Long recommendCount,
         Long viewCount,
+        Long commentCount,
         LocalDateTime createdAt
 ) {
 }

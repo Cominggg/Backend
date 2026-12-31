@@ -1047,6 +1047,28 @@ class PostServiceTest {
     }
 
     @Test
+    void should_return_comment_count_in_summaries_when_post_has_comments() {
+        // given
+        Post post = Post.builder()
+                .id(POST_ID)
+                .userId(AUTHOR_ID)
+                .category(PostCategory.FREE)
+                .title("제목")
+                .recommendCount(1L)
+                .viewCount(2L)
+                .commentCount(3L)
+                .build();
+        given(postEntityTagRepository.findByPostIdIn(List.of(POST_ID))).willReturn(List.of());
+        given(userRepository.findAllByIdIn(Set.of(AUTHOR_ID))).willReturn(List.of(buildUser(AUTHOR_ID, "IU")));
+
+        // when
+        List<PostSummaryResponse> response = postService.toSummaryResponses(List.of(post));
+
+        // then
+        assertThat(response.get(0).commentCount()).isEqualTo(3L);
+    }
+
+    @Test
     void should_return_author_profile_image_url_in_summaries_when_author_has_profile_image() {
         // given
         Post post = buildPost(POST_ID, AUTHOR_ID, PostCategory.FREE, "제목", 3L);
