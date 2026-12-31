@@ -8,6 +8,8 @@ public record ArtistConcertResponse(
         LocalDate startDate,
         LocalDate endDate,
         String venue,
+        // 포스터가 없으면 null
+        String posterUrl,
         String status
 ) {
 }

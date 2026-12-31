@@ -188,6 +188,7 @@ public class ArtistService {
 
     /**
      * 아티스트의 내한 공연 목록을 조회한다. 2020년 이후 공연만 반환한다.
+     * 정렬은 탭별로 고정이라(upcoming은 가까운 순, 그 외는 최신순) pageable의 sort는 무시한다.
      *
      * @param tab 공연 상태 필터 — all | upcoming | past
      */
@@ -197,9 +198,12 @@ public class ArtistService {
         }
 
         List<ConcertStatus> statuses = toStatuses(tab);
+        Sort.Direction direction = "upcoming".equals(tab) ? Sort.Direction.ASC : Sort.Direction.DESC;
+        Pageable sorted = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(),
+                Sort.by(direction, "startDate", "id"));
         Page<Concert> page = (statuses == null)
-                ? concertRepository.findAllByArtistId(artistId, CONCERT_HISTORY_START, HIDDEN_STATUSES, pageable)
-                : concertRepository.findAllByArtistIdAndStatusIn(artistId, statuses, CONCERT_HISTORY_START, pageable);
+                ? concertRepository.findAllByArtistId(artistId, CONCERT_HISTORY_START, HIDDEN_STATUSES, sorted)
+                : concertRepository.findAllByArtistIdAndStatusIn(artistId, statuses, CONCERT_HISTORY_START, sorted);
 
         return PageResponse.from(page.map(concert -> new ArtistConcertResponse(
                 concert.getId(),
@@ -207,6 +211,7 @@ public class ArtistService {
                 concert.getStartDate(),
                 concert.getEndDate(),
                 concert.getVenueName(),
+                concert.getPosterUrl(),
                 concert.getStatus().name()
         )));
     }
