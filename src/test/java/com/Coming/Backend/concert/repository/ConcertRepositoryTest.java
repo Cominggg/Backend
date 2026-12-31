@@ -6,6 +6,8 @@ import com.Coming.Backend.common.util.LikeEscapeUtils;
 import com.Coming.Backend.concert.entity.Concert;
 import com.Coming.Backend.concert.entity.ConcertStatus;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -13,13 +15,18 @@ import java.util.List;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
+import org.springframework.boot.jpa.test.autoconfigure.TestEntityManager;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.util.StreamUtils;
 
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
@@ -27,6 +34,9 @@ class ConcertRepositoryTest {
 
     @Autowired
     private ConcertRepository concertRepository;
+
+    @Autowired
+    private TestEntityManager entityManager;
 
     private static final List<ConcertStatus> HIDDEN = List.of(ConcertStatus.EXCLUDED, ConcertStatus.PENDING);
 
@@ -220,5 +230,38 @@ class ConcertRepositoryTest {
         // then
         assertThat(result.getContent()).extracting(Concert::getId).containsExactly(literal.getId());
         assertThat(result.getTotalElements()).isEqualTo(1);
+    }
+
+    // -------------------------------------------------------------------------
+    // V53__normalize_duplicated_concert_venue_name.sql
+    // -------------------------------------------------------------------------
+
+    @ParameterizedTest
+    @CsvSource({
+            "고척스카이돔 (고척스카이돔), 고척스카이돔",
+            "KT&G 상상마당 라이브홀 [마포] (KT&G 상상마당 라이브홀 [마포] ), KT&G 상상마당 라이브홀 [마포]",
+            "예스24 라이브홀 (구. 악스코리아) (예스24 라이브홀 (구. 악스코리아)), 예스24 라이브홀 (구. 악스코리아)",
+            "무신사 개러지 (구. 왓챠홀) (무신사 개러지 (구. 왓챠홀) ), 무신사 개러지 (구. 왓챠홀)",
+            "올림픽공원 (올림픽홀), 올림픽공원 (올림픽홀)",
+            "예스24 라이브홀 (구. 악스코리아), 예스24 라이브홀 (구. 악스코리아)",
+            "롤링홀 (롤링홀  ), 롤링홀 (롤링홀  )",
+            "롤링홀, 롤링홀"
+    })
+    void should_collapse_only_duplicated_venue_name_when_v53_migration_runs(String before, String expected)
+            throws IOException {
+        // given
+        Concert concert = saveConcert(ConcertStatus.UPCOMING);
+        concert.update(null, null, null, null, before, null, null, null);
+        entityManager.flush();
+        String migrationSql = StreamUtils.copyToString(
+                new ClassPathResource("db/migration/V53__normalize_duplicated_concert_venue_name.sql").getInputStream(),
+                StandardCharsets.UTF_8);
+
+        // when
+        entityManager.getEntityManager().createNativeQuery(migrationSql).executeUpdate();
+        entityManager.clear();
+
+        // then
+        assertThat(concertRepository.findById(concert.getId()).orElseThrow().getVenueName()).isEqualTo(expected);
     }
 }
