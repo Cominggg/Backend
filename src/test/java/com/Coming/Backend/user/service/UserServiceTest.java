@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 
 import com.Coming.Backend.artist.entity.Artist;
 import com.Coming.Backend.artist.repository.ArtistAliasRepository;
@@ -17,8 +18,10 @@ import com.Coming.Backend.common.response.PageResponse;
 import com.Coming.Backend.concert.entity.Concert;
 import com.Coming.Backend.concert.entity.ConcertArtist;
 import com.Coming.Backend.concert.entity.ConcertStatus;
+import com.Coming.Backend.concert.entity.Setlist;
 import com.Coming.Backend.concert.repository.ConcertArtistRepository;
 import com.Coming.Backend.concert.repository.ConcertRepository;
+import com.Coming.Backend.concert.repository.SetlistRepository;
 import com.Coming.Backend.inquiry.entity.InquiryStatus;
 import com.Coming.Backend.inquiry.repository.InquiryRepository;
 import com.Coming.Backend.user.dto.ConcertHistoryResponse;
@@ -49,6 +52,9 @@ class UserServiceTest {
 
     @Mock
     private ConcertArtistRepository concertArtistRepository;
+
+    @Mock
+    private SetlistRepository setlistRepository;
 
     @Mock
     private ArtistRepository artistRepository;
@@ -170,6 +176,24 @@ class UserServiceTest {
         // then
         assertThat(result.content()).hasSize(1);
         assertThat(result.content().get(0).artists()).isEmpty();
+    }
+
+    @Test
+    void should_mark_has_setlist_only_for_matched_concerts_with_single_query() {
+        // given — 1번 공연은 셋리스트가 2건 매칭, 2번 공연은 없음
+        Page<Concert> page = new PageImpl<>(List.of(buildPastConcert(1L), buildPastConcert(2L)), PAGEABLE, 2);
+        given(concertRepository.findPastByUserCalendar(eq(USER_ID), any(LocalDate.class), anyList(), eq(PAGEABLE)))
+                .willReturn(page);
+        given(setlistRepository.findByConcertIdIn(List.of(1L, 2L))).willReturn(List.of(
+                Setlist.builder().concertId(1L).setlistFmId("a").build(),
+                Setlist.builder().concertId(1L).setlistFmId("b").build()));
+
+        // when
+        PageResponse<ConcertHistoryResponse> result = userService.getHistory(USER_ID, PAGEABLE);
+
+        // then
+        assertThat(result.content()).extracting(ConcertHistoryResponse::hasSetlist).containsExactly(true, false);
+        verifyNoMoreInteractions(setlistRepository);
     }
 
     // -------------------------------------------------------------------------
