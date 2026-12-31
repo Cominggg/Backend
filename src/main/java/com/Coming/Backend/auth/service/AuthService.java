@@ -324,7 +324,9 @@ public class AuthService {
                 user.getRole().name(),
                 Boolean.TRUE.equals(user.getAgreedMarketing()),
                 user.getProfileImageUrl(),
-                userUploadOpenPolicy.isOpen()
+                userUploadOpenPolicy.isOpen(),
+                user.getProvider(),
+                user.getCreatedAt()
         );
     }
 }
