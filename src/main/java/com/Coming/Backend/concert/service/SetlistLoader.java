@@ -4,6 +4,7 @@ import com.Coming.Backend.concert.client.SetlistFmClient;
 import com.Coming.Backend.concert.dto.SetlistResponse;
 import com.Coming.Backend.concert.exception.SetlistUnavailableException;
 import com.Coming.Backend.concert.repository.SetlistCacheRepository;
+import jakarta.annotation.PreDestroy;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -32,6 +33,7 @@ public class SetlistLoader {
     private static final SetlistResponse EMPTY_SETLIST = new SetlistResponse(List.of(), null);
     private static final int RECENT_CONCURRENCY = 2;
     private static final Duration RECENT_DEADLINE = Duration.ofSeconds(4);
+    private static final Duration RECENT_BLOCK_AFTER_FAILURE = Duration.ofSeconds(30);
 
     private final SetlistCacheRepository setlistCacheRepository;
     private final SetlistFmClient setlistFmClient;
@@ -39,6 +41,14 @@ public class SetlistLoader {
     // setlist.fm의 초당 호출 제한 때문에 요청마다가 아니라 서버 전체에서 동시 호출 수를 묶는다
     private final ExecutorService recentExecutor = Executors.newFixedThreadPool(
             RECENT_CONCURRENCY, Thread.ofPlatform().daemon().name("recent-setlist-", 0).factory());
+
+    // shortcut: 서버 한 대 기준이라 메모리에만 둔다. 서버가 여러 대가 되면 Redis로 옮긴다
+    private volatile long recentBlockedUntil = System.nanoTime();
+
+    @PreDestroy
+    void shutdown() {
+        recentExecutor.shutdownNow();
+    }
 
     /**
      * setlist.fm에서 삭제된 셋리스트이면 빈 tracks를 반환하고, 그 결과도 캐시한다.
@@ -57,13 +67,14 @@ public class SetlistLoader {
 
     /**
      * 후보 순서대로 곡이 있는 셋리스트를 최대 size건 모은다. 조회에 실패했거나 제한 시간을 넘긴 후보는 뺀다.
+     * setlist.fm 조회가 한 번 실패하면 30초 동안 새로 호출하지 않고 캐시에 있는 것만 모은다.
      *
      * @param setlistFmIds 공연 ID별 setlist.fm ID (후보 순서)
      * @return 공연 ID별 셋리스트
      */
     public Map<Long, SetlistResponse> loadRecent(Map<Long, String> setlistFmIds, int size) {
         long deadline = System.nanoTime() + RECENT_DEADLINE.toNanos();
-        Map<Long, Future<SetlistResponse>> futures = submitLoads(setlistFmIds);
+        Map<Long, Future<SetlistResponse>> futures = submitLoads(setlistFmIds, size);
         Map<Long, SetlistResponse> setlists = new LinkedHashMap<>();
         try {
             for (Map.Entry<Long, Future<SetlistResponse>> entry : futures.entrySet()) {
@@ -88,13 +99,43 @@ public class SetlistLoader {
         return setlists;
     }
 
-    private Map<Long, Future<SetlistResponse>> submitLoads(Map<Long, String> setlistFmIds) {
+    private Map<Long, Future<SetlistResponse>> submitLoads(Map<Long, String> setlistFmIds, int size) {
         Map<Long, Future<SetlistResponse>> futures = new LinkedHashMap<>();
-        setlistFmIds.forEach((concertId, setlistFmId) ->
-                // 캐시에 있으면 다른 요청의 느린 조회 뒤에서 기다리지 않도록 바로 꺼낸다
-                futures.put(concertId, setlistCacheRepository.find(setlistFmId)
-                        .<Future<SetlistResponse>>map(CompletableFuture::completedFuture)
-                        .orElseGet(() -> recentExecutor.submit(() -> load(setlistFmId)))));
+        int cachedCount = 0;
+        for (Map.Entry<Long, String> entry : setlistFmIds.entrySet()) {
+            // 캐시만으로 size건이 차면 그 뒤 후보는 결과에 들어갈 수 없다
+            if (cachedCount == size) {
+                break;
+            }
+            String setlistFmId = entry.getValue();
+            // 캐시에 있으면 다른 요청의 느린 조회 뒤에서 기다리지 않도록 바로 꺼낸다
+            Optional<SetlistResponse> cached = setlistCacheRepository.find(setlistFmId);
+            if (cached.isPresent()) {
+                futures.put(entry.getKey(), CompletableFuture.completedFuture(cached.get()));
+                if (!cached.get().tracks().isEmpty()) {
+                    cachedCount++;
+                }
+            } else if (!isRecentBlocked()) {
+                futures.put(entry.getKey(), recentExecutor.submit(() -> loadUnlessBlocked(setlistFmId)));
+            }
+        }
         return futures;
+    }
+
+    private SetlistResponse loadUnlessBlocked(String setlistFmId) {
+        // 대기하는 동안 다른 조회가 실패했을 수 있어 호출 직전에 다시 확인한다
+        if (isRecentBlocked()) {
+            return setlistCacheRepository.find(setlistFmId).orElse(EMPTY_SETLIST);
+        }
+        try {
+            return load(setlistFmId);
+        } catch (SetlistUnavailableException e) {
+            recentBlockedUntil = System.nanoTime() + RECENT_BLOCK_AFTER_FAILURE.toNanos();
+            throw e;
+        }
+    }
+
+    private boolean isRecentBlocked() {
+        return recentBlockedUntil - System.nanoTime() > 0;
     }
 }

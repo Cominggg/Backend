@@ -20,7 +20,10 @@ import com.Coming.Backend.concert.repository.SetlistCacheRepository;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.IntStream;
 import java.util.stream.LongStream;
 import org.junit.jupiter.api.BeforeEach;
@@ -29,6 +32,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 
 @ExtendWith(MockitoExtension.class)
 class SetlistLoaderTest {
@@ -176,5 +180,147 @@ class SetlistLoaderTest {
         // 시작한 2건은 끝나서 캐시에 남고, 대기하던 조회는 취소돼 호출되지 않는다
         verify(setlistCacheRepository, timeout(2_000).times(2)).save(any(), any());
         verify(setlistFmClient, times(2)).getSetlist(any());
+    }
+
+    @Test
+    void should_call_only_two_and_skip_rest_when_setlist_fm_times_out() {
+        // given: 실제 클라이언트처럼 3초 뒤에 실패한다
+        given(setlistCacheRepository.find("fm-12")).willReturn(Optional.of(buildTracks(3)));
+        given(setlistFmClient.getSetlist(any())).willAnswer(invocation -> {
+            Thread.sleep(3_000);
+            throw new SetlistUnavailableException();
+        });
+
+        // when
+        long start = System.nanoTime();
+        Map<Long, SetlistResponse> result = setlistLoader.loadRecent(candidates(1, 12), 10);
+
+        // then: 먼저 시작한 2건이 실패하면 대기하던 조회는 호출하지 않아 마감(4초) 전에 끝난다
+        assertThat(elapsedMillis(start)).isBetween(2_900L, 3_900L);
+        assertThat(result).containsOnlyKeys(12L);
+        verify(setlistFmClient, times(2)).getSetlist(any());
+    }
+
+    @Test
+    void should_return_only_cached_without_new_calls_when_recently_failed() {
+        // given
+        given(setlistFmClient.getSetlist("fm-1")).willThrow(new SetlistUnavailableException());
+        setlistLoader.loadRecent(candidates(1, 1), 1);
+        given(setlistCacheRepository.find("fm-3")).willReturn(Optional.of(buildTracks(3)));
+
+        // when
+        Map<Long, SetlistResponse> result = setlistLoader.loadRecent(candidates(2, 4), 3);
+
+        // then
+        assertThat(result).containsOnlyKeys(3L);
+        verify(setlistFmClient, times(1)).getSetlist(any());
+        verify(setlistCacheRepository, never()).save(any(), any());
+    }
+
+    @Test
+    void should_call_setlist_fm_again_when_block_expired() {
+        // given
+        given(setlistFmClient.getSetlist("fm-1")).willThrow(new SetlistUnavailableException());
+        given(setlistFmClient.getSetlist("fm-2")).willReturn(Optional.of(buildTracks(2)));
+        long before = System.nanoTime();
+        setlistLoader.loadRecent(candidates(1, 1), 1);
+        long blockedUntil = (long) ReflectionTestUtils.getField(setlistLoader, "recentBlockedUntil");
+        assertThat(blockedUntil - before).isBetween(30_000_000_000L, 31_000_000_000L);
+        ReflectionTestUtils.setField(setlistLoader, "recentBlockedUntil", System.nanoTime());
+
+        // when
+        Map<Long, SetlistResponse> result = setlistLoader.loadRecent(candidates(2, 2), 1);
+
+        // then
+        assertThat(result).containsOnlyKeys(2L);
+    }
+
+    @Test
+    void should_not_block_new_calls_when_setlist_deleted_on_setlist_fm() {
+        // given
+        given(setlistFmClient.getSetlist("fm-1")).willReturn(Optional.empty());
+        given(setlistFmClient.getSetlist("fm-2")).willReturn(Optional.of(buildTracks(2)));
+        setlistLoader.loadRecent(candidates(1, 1), 1);
+
+        // when
+        Map<Long, SetlistResponse> result = setlistLoader.loadRecent(candidates(2, 2), 1);
+
+        // then
+        assertThat(result).containsOnlyKeys(2L);
+    }
+
+    @Test
+    void should_still_call_setlist_fm_on_load_when_recent_is_blocked() {
+        // given
+        given(setlistFmClient.getSetlist("fm-1")).willThrow(new SetlistUnavailableException());
+        given(setlistFmClient.getSetlist(SETLIST_FM_ID)).willReturn(Optional.of(buildTracks(2)));
+        setlistLoader.loadRecent(candidates(1, 1), 1);
+
+        // when & then
+        assertThat(setlistLoader.load(SETLIST_FM_ID)).isEqualTo(buildTracks(2));
+    }
+
+    @Test
+    void should_share_two_concurrent_calls_when_two_requests_arrive_together() {
+        // given
+        AtomicInteger running = new AtomicInteger();
+        AtomicInteger maxRunning = new AtomicInteger();
+        given(setlistFmClient.getSetlist(any())).willAnswer(invocation -> {
+            maxRunning.accumulateAndGet(running.incrementAndGet(), Math::max);
+            Thread.sleep(100);
+            running.decrementAndGet();
+            return Optional.of(buildTracks(1));
+        });
+
+        // when
+        CompletableFuture<Map<Long, SetlistResponse>> first =
+                CompletableFuture.supplyAsync(() -> setlistLoader.loadRecent(candidates(1, 5), 5));
+        CompletableFuture<Map<Long, SetlistResponse>> second =
+                CompletableFuture.supplyAsync(() -> setlistLoader.loadRecent(candidates(6, 10), 5));
+
+        // then
+        assertThat(first.join()).hasSize(5);
+        assertThat(second.join()).hasSize(5);
+        assertThat(maxRunning).hasValue(2);
+    }
+
+    @Test
+    void should_not_fetch_extra_candidates_when_cache_already_fills_size() {
+        // given: 앞 순서의 fm-1은 필요하지만 fm-3까지 캐시로 2건이 차서 fm-4는 필요 없다
+        given(setlistCacheRepository.find("fm-2")).willReturn(Optional.of(buildTracks(2)));
+        given(setlistCacheRepository.find("fm-3")).willReturn(Optional.of(buildTracks(3)));
+        given(setlistFmClient.getSetlist("fm-1")).willReturn(Optional.of(buildTracks(1)));
+
+        // when
+        Map<Long, SetlistResponse> result = setlistLoader.loadRecent(candidates(1, 4), 2);
+
+        // then
+        assertThat(result).containsOnlyKeys(1L, 2L);
+        verify(setlistCacheRepository, never()).find("fm-4");
+        verify(setlistFmClient, never()).getSetlist("fm-4");
+    }
+
+    @Test
+    void should_interrupt_running_fetch_when_shut_down() throws InterruptedException {
+        // given
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch interrupted = new CountDownLatch(1);
+        given(setlistFmClient.getSetlist(any())).willAnswer(invocation -> {
+            started.countDown();
+            try {
+                Thread.sleep(10_000);
+            } catch (InterruptedException e) {
+                interrupted.countDown();
+            }
+            throw new SetlistUnavailableException();
+        });
+        CompletableFuture.runAsync(() -> setlistLoader.loadRecent(candidates(1, 1), 1));
+        assertThat(started.await(2, TimeUnit.SECONDS)).isTrue();
+
+        // when
+        setlistLoader.shutdown();
+
+        // then
+        assertThat(interrupted.await(2, TimeUnit.SECONDS)).isTrue();
     }
 }
