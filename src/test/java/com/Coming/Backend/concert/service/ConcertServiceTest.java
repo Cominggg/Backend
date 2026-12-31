@@ -174,27 +174,6 @@ class ConcertServiceTest {
     }
 
     @Test
-    void should_return_upcoming_and_ongoing_before_ended_in_popular_list() {
-        // given
-        Concert upcoming = buildConcert(1L, ConcertStatus.UPCOMING);
-        Concert ongoing = buildConcert(2L, ConcertStatus.ONGOING);
-        Concert ended = buildConcert(3L, ConcertStatus.ENDED);
-
-        given(concertRepository.findTop10Popular(anyList()))
-                .willReturn(List.of(upcoming, ongoing, ended));
-        given(concertArtistRepository.findByConcertIdIn(any())).willReturn(List.of());
-
-        // when
-        List<ConcertSummaryResponse> result = concertService.getPopularConcerts(null);
-
-        // then
-        assertThat(result).hasSize(3);
-        assertThat(result.get(0).status()).isEqualTo(ConcertStatus.UPCOMING);
-        assertThat(result.get(1).status()).isEqualTo(ConcertStatus.ONGOING);
-        assertThat(result.get(2).status()).isEqualTo(ConcertStatus.ENDED);
-    }
-
-    @Test
     void should_return_empty_list_when_no_popular_concerts_exist() {
         // given
         given(concertRepository.findTop10Popular(anyList())).willReturn(List.of());
@@ -267,10 +246,10 @@ class ConcertServiceTest {
     }
 
     @Test
-    void should_not_include_excluded_concerts_in_popular_list() {
+    void should_query_only_upcoming_and_ongoing_when_getting_popular_concerts() {
         // given
         Concert upcomingConcert = buildConcert(CONCERT_ID, ConcertStatus.UPCOMING);
-        given(concertRepository.findTop10Popular(anyList()))
+        given(concertRepository.findTop10Popular(List.of(ConcertStatus.UPCOMING, ConcertStatus.ONGOING)))
                 .willReturn(List.of(upcomingConcert));
         given(concertArtistRepository.findByConcertIdIn(List.of(CONCERT_ID))).willReturn(List.of());
 
@@ -278,7 +257,6 @@ class ConcertServiceTest {
         List<ConcertSummaryResponse> result = concertService.getPopularConcerts(null);
 
         // then
-        verify(concertRepository).findTop10Popular(anyList());
         assertThat(result).hasSize(1);
         assertThat(result.get(0).status()).isEqualTo(ConcertStatus.UPCOMING);
     }

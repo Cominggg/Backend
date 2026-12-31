@@ -50,7 +50,9 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 import static com.Coming.Backend.concert.entity.ConcertStatus.EXCLUDED;
+import static com.Coming.Backend.concert.entity.ConcertStatus.ONGOING;
 import static com.Coming.Backend.concert.entity.ConcertStatus.PENDING;
+import static com.Coming.Backend.concert.entity.ConcertStatus.UPCOMING;
 
 @Service
 @RequiredArgsConstructor
@@ -58,6 +60,7 @@ import static com.Coming.Backend.concert.entity.ConcertStatus.PENDING;
 public class ConcertService {
 
     private static final List<ConcertStatus> HIDDEN_STATUSES = List.of(EXCLUDED, PENDING);
+    private static final List<ConcertStatus> POPULAR_STATUSES = List.of(UPCOMING, ONGOING);
     private static final SetlistResponse EMPTY_SETLIST = new SetlistResponse(List.of(), null);
 
     private final ConcertRepository concertRepository;
@@ -73,12 +76,12 @@ public class ConcertService {
     private final RatingService ratingService;
 
     /**
-     * 예정·진행 중 공연을 우선 노출하고 이후 조회수 순으로 상위 10건의 인기 공연 목록을 반환한다.
+     * 예정·진행 중 공연을 조회수 순으로 최대 10건 반환한다. 모자라도 종료·취소 공연으로 채우지 않는다.
      *
      * @param userId 인증 사용자 ID (null이면 isInCalendar 전부 false)
      */
     public List<ConcertSummaryResponse> getPopularConcerts(Long userId) {
-        List<Concert> concerts = concertRepository.findTop10Popular(HIDDEN_STATUSES);
+        List<Concert> concerts = concertRepository.findTop10Popular(POPULAR_STATUSES);
         return toConcertSummaryList(concerts, userId);
     }
 

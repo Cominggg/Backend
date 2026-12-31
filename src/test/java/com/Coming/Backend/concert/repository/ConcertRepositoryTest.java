@@ -233,6 +233,60 @@ class ConcertRepositoryTest {
     }
 
     // -------------------------------------------------------------------------
+    // findTop10Popular
+    // -------------------------------------------------------------------------
+
+    private static final List<ConcertStatus> POPULAR_STATUSES = List.of(ConcertStatus.UPCOMING, ConcertStatus.ONGOING);
+
+    // 로컬 DB의 기존 공연보다 앞에 오도록 큰 조회수를 준다
+    private Long savePopularConcert(ConcertStatus status, long extraViewCount) {
+        return concertRepository.save(Concert.builder()
+                .title(uniqueTitle)
+                .startDate(FAR_FUTURE)
+                .endDate(FAR_FUTURE)
+                .venueName("올림픽공원 KSPO DOME")
+                .status(status)
+                .viewCount(1_000_000_000L + extraViewCount)
+                .kopisUpdateDate(LocalDate.of(2026, 10, 1))
+                .build()).getId();
+    }
+
+    @Test
+    void should_return_only_given_statuses_in_view_count_order_when_finding_popular() {
+        // given
+        Long upcoming = savePopularConcert(ConcertStatus.UPCOMING, 1);
+        Long ongoing = savePopularConcert(ConcertStatus.ONGOING, 2);
+        Long ended = savePopularConcert(ConcertStatus.ENDED, 3);
+        Long cancelled = savePopularConcert(ConcertStatus.CANCELLED, 4);
+        Long excluded = savePopularConcert(ConcertStatus.EXCLUDED, 5);
+        Long pending = savePopularConcert(ConcertStatus.PENDING, 6);
+
+        // when
+        List<Concert> result = concertRepository.findTop10Popular(POPULAR_STATUSES);
+
+        // then
+        assertThat(result).extracting(Concert::getId)
+                .startsWith(ongoing, upcoming)
+                .doesNotContain(ended, cancelled, excluded, pending);
+    }
+
+    @Test
+    void should_return_latest_10_by_id_when_more_than_10_popular_concerts_have_same_view_count() {
+        // given
+        List<Long> ids = new ArrayList<>();
+        for (int i = 0; i < 11; i++) {
+            ids.add(savePopularConcert(ConcertStatus.UPCOMING, 0));
+        }
+
+        // when
+        List<Concert> result = concertRepository.findTop10Popular(POPULAR_STATUSES);
+
+        // then
+        assertThat(result).extracting(Concert::getId)
+                .containsExactlyElementsOf(ids.reversed().subList(0, 10));
+    }
+
+    // -------------------------------------------------------------------------
     // V53__normalize_duplicated_concert_venue_name.sql
     // -------------------------------------------------------------------------
 

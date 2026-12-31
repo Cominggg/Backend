@@ -44,17 +44,11 @@ public interface ConcertRepository extends JpaRepository<Concert, Long> {
 
     @Query("""
             SELECT c FROM Concert c
-            WHERE c.status NOT IN :hidden
-            ORDER BY
-                CASE WHEN c.status = com.Coming.Backend.concert.entity.ConcertStatus.UPCOMING THEN 0
-                     WHEN c.status = com.Coming.Backend.concert.entity.ConcertStatus.ONGOING  THEN 0
-                     WHEN c.status = com.Coming.Backend.concert.entity.ConcertStatus.ENDED    THEN 1
-                     ELSE 2
-                END ASC,
-                c.viewCount DESC
+            WHERE c.status IN :statuses
+            ORDER BY c.viewCount DESC, c.id DESC
             LIMIT 10
             """)
-    List<Concert> findTop10Popular(@Param("hidden") Collection<ConcertStatus> hidden);
+    List<Concert> findTop10Popular(@Param("statuses") Collection<ConcertStatus> statuses);
 
     @Query("SELECT COUNT(c) FROM Concert c WHERE YEAR(c.startDate) = :year AND MONTH(c.startDate) = :month")
     int countByYearAndMonth(@Param("year") int year, @Param("month") int month);
