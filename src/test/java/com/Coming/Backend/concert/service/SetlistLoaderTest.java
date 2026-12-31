@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.willReturn;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
@@ -233,6 +234,48 @@ class SetlistLoaderTest {
 
         // then
         assertThat(result).containsOnlyKeys(2L);
+    }
+
+    @Test
+    void should_try_other_candidates_first_when_earlier_ones_keep_failing_after_block_expired() throws InterruptedException {
+        // given: fm-1, fm-2는 계속 실패한다. 둘이 함께 시작한 뒤 실패해야 둘 다 실패로 기록된다
+        CountDownLatch bothStarted = new CountDownLatch(2);
+        given(setlistFmClient.getSetlist(any())).willAnswer(invocation -> {
+            bothStarted.countDown();
+            bothStarted.await(2, TimeUnit.SECONDS);
+            throw new SetlistUnavailableException();
+        });
+        assertThat(setlistLoader.loadRecent(candidates(1, 5), 3)).isEmpty();
+        ReflectionTestUtils.setField(setlistLoader, "recentBlockedUntil", System.nanoTime());
+        // 이미 any()로 예외를 던지는 스텁이 있어 given(...)으로 덮을 수 없다
+        for (int id = 3; id <= 5; id++) {
+            willReturn(Optional.of(buildTracks(id))).given(setlistFmClient).getSetlist("fm-" + id);
+        }
+
+        // when
+        Map<Long, SetlistResponse> result = setlistLoader.loadRecent(candidates(1, 5), 3);
+
+        // then: 결과 순서는 후보 순서 그대로다
+        assertThat(result.keySet()).containsExactly(3L, 4L, 5L);
+    }
+
+    @Test
+    void should_return_cache_filled_by_other_request_when_blocked_while_waiting() {
+        // given: fm-1, fm-2가 두 스레드를 차지한 채 실패해 차단이 걸리는 동안, 대기하던 fm-3은 다른 요청이 캐시를 채웠다
+        CountDownLatch bothStarted = new CountDownLatch(2);
+        given(setlistFmClient.getSetlist(any())).willAnswer(invocation -> {
+            bothStarted.countDown();
+            bothStarted.await(2, TimeUnit.SECONDS);
+            throw new SetlistUnavailableException();
+        });
+        given(setlistCacheRepository.find("fm-3")).willReturn(Optional.empty(), Optional.of(buildTracks(3)));
+
+        // when
+        Map<Long, SetlistResponse> result = setlistLoader.loadRecent(candidates(1, 3), 3);
+
+        // then
+        assertThat(result).isEqualTo(Map.of(3L, buildTracks(3)));
+        verify(setlistFmClient, times(2)).getSetlist(any());
     }
 
     @Test

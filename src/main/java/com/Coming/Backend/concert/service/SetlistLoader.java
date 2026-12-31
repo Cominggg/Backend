@@ -10,15 +10,20 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
@@ -34,6 +39,7 @@ public class SetlistLoader {
     private static final int RECENT_CONCURRENCY = 2;
     private static final Duration RECENT_DEADLINE = Duration.ofSeconds(4);
     private static final Duration RECENT_BLOCK_AFTER_FAILURE = Duration.ofSeconds(30);
+    private static final int MAX_FAILED_IDS = 1_000;
 
     private final SetlistCacheRepository setlistCacheRepository;
     private final SetlistFmClient setlistFmClient;
@@ -44,6 +50,9 @@ public class SetlistLoader {
 
     // shortcut: 서버 한 대 기준이라 메모리에만 둔다. 서버가 여러 대가 되면 Redis로 옮긴다
     private volatile long recentBlockedUntil = System.nanoTime();
+
+    // 최근에 조회가 실패한 setlist.fm ID. 다음 조회에서 다른 후보보다 나중에 제출해 계속 실패하는 후보가 정상 후보를 막지 않게 한다
+    private final Set<String> recentFailedIds = ConcurrentHashMap.newKeySet();
 
     @PreDestroy
     void shutdown() {
@@ -101,6 +110,7 @@ public class SetlistLoader {
 
     private Map<Long, Future<SetlistResponse>> submitLoads(Map<Long, String> setlistFmIds, int size) {
         Map<Long, Future<SetlistResponse>> futures = new LinkedHashMap<>();
+        List<Map.Entry<String, FutureTask<SetlistResponse>>> tasks = new ArrayList<>();
         int cachedCount = 0;
         for (Map.Entry<Long, String> entry : setlistFmIds.entrySet()) {
             // 캐시만으로 size건이 차면 그 뒤 후보는 결과에 들어갈 수 없다
@@ -116,9 +126,15 @@ public class SetlistLoader {
                     cachedCount++;
                 }
             } else if (!isRecentBlocked()) {
-                futures.put(entry.getKey(), recentExecutor.submit(() -> loadUnlessBlocked(setlistFmId)));
+                FutureTask<SetlistResponse> task = new FutureTask<>(() -> loadUnlessBlocked(setlistFmId));
+                futures.put(entry.getKey(), task);
+                tasks.add(Map.entry(setlistFmId, task));
             }
         }
+        // 결과는 후보 순서로 모으되, 실패 기록이 있는 후보는 실행 대기열의 뒤로 보낸다
+        tasks.stream()
+                .sorted(Comparator.comparing(t -> recentFailedIds.contains(t.getKey())))
+                .forEach(t -> recentExecutor.execute(t.getValue()));
         return futures;
     }
 
@@ -128,8 +144,15 @@ public class SetlistLoader {
             return setlistCacheRepository.find(setlistFmId).orElse(EMPTY_SETLIST);
         }
         try {
-            return load(setlistFmId);
+            SetlistResponse setlist = load(setlistFmId);
+            recentFailedIds.remove(setlistFmId);
+            return setlist;
         } catch (SetlistUnavailableException e) {
+            // shortcut: 상한에 닿으면 기록을 모두 비운다. 실패 ID가 1,000개를 넘는 장애는 순서 조정이 의미 없다
+            if (recentFailedIds.size() >= MAX_FAILED_IDS) {
+                recentFailedIds.clear();
+            }
+            recentFailedIds.add(setlistFmId);
             recentBlockedUntil = System.nanoTime() + RECENT_BLOCK_AFTER_FAILURE.toNanos();
             throw e;
         }
