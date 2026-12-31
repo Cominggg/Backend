@@ -39,8 +39,10 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
@@ -92,6 +94,7 @@ public class ConcertService {
     private final SetlistCacheRepository setlistCacheRepository;
     private final SetlistFmClient setlistFmClient;
     private final RatingService ratingService;
+    private final PlatformTransactionManager transactionManager;
 
     // setlist.fm의 초당 호출 제한 때문에 요청마다가 아니라 서버 전체에서 동시 호출 수를 묶는다
     private final ExecutorService recentSetlistExecutor = Executors.newFixedThreadPool(
@@ -180,7 +183,10 @@ public class ConcertService {
         List<Concert> concerts = candidates.stream()
                 .filter(concert -> setlists.containsKey(concert.getId()))
                 .toList();
-        return toConcertSummaryList(concerts, userId).stream()
+        // 트랜잭션 없이 조회하면 첫 조회의 커넥션을 쥔 채 다음 조회가 커넥션을 하나 더 잡아 풀이 교착될 수 있다
+        TransactionTemplate readOnlyTransaction = new TransactionTemplate(transactionManager);
+        readOnlyTransaction.setReadOnly(true);
+        return readOnlyTransaction.execute(status -> toConcertSummaryList(concerts, userId)).stream()
                 .map(concert -> {
                     SetlistResponse setlist = setlists.get(concert.id());
                     return new RecentSetlistResponse(

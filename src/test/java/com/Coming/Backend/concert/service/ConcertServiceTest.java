@@ -68,6 +68,7 @@ import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.transaction.PlatformTransactionManager;
 
 @ExtendWith(MockitoExtension.class)
 class ConcertServiceTest {
@@ -108,6 +109,9 @@ class ConcertServiceTest {
 
     @Mock
     private RatingService ratingService;
+
+    @Mock
+    private PlatformTransactionManager transactionManager;
 
     private static final Long CONCERT_ID = 1L;
     private static final Long ARTIST_ID = 10L;
