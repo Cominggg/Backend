@@ -2,6 +2,7 @@ package com.Coming.Backend.concert.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.entry;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyList;
@@ -10,8 +11,6 @@ import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.timeout;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
@@ -32,10 +31,7 @@ import com.Coming.Backend.concert.dto.RecentSetlistResponse;
 import com.Coming.Backend.concert.dto.SetlistResponse;
 import com.Coming.Backend.concert.entity.Setlist;
 import com.Coming.Backend.concert.repository.SetlistRepository;
-import com.Coming.Backend.concert.repository.SetlistCacheRepository;
-import com.Coming.Backend.concert.client.SetlistFmClient;
 import com.Coming.Backend.concert.dto.SetlistTrackDto;
-import com.Coming.Backend.concert.exception.SetlistUnavailableException;
 import com.Coming.Backend.concert.entity.Concert;
 import com.Coming.Backend.concert.entity.ConcertArtist;
 import com.Coming.Backend.concert.entity.ConcertBookingLink;
@@ -53,13 +49,13 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.CountDownLatch;
 import java.util.stream.IntStream;
 import java.util.stream.LongStream;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -102,10 +98,7 @@ class ConcertServiceTest {
     private SetlistRepository setlistRepository;
 
     @Mock
-    private SetlistCacheRepository setlistCacheRepository;
-
-    @Mock
-    private SetlistFmClient setlistFmClient;
+    private SetlistLoader setlistLoader;
 
     @Mock
     private RatingService ratingService;
@@ -852,7 +845,7 @@ class ConcertServiceTest {
     }
 
     @Test
-    void should_not_call_cache_or_setlist_fm_when_no_setlist_matched_to_concert() {
+    void should_not_load_setlist_when_no_setlist_matched_to_concert() {
         // given
         given(setlistRepository.findFirstByConcertIdOrderByCollectedAtDesc(CONCERT_ID)).willReturn(Optional.empty());
         given(concertRepository.existsById(CONCERT_ID)).willReturn(true);
@@ -861,79 +854,21 @@ class ConcertServiceTest {
         concertService.getSetlist(CONCERT_ID);
 
         // then
-        verifyNoInteractions(setlistCacheRepository, setlistFmClient);
+        verifyNoInteractions(setlistLoader);
     }
 
     @Test
-    void should_skip_concert_existence_check_when_setlist_matched() {
+    void should_return_loaded_setlist_without_existence_check_when_setlist_matched() {
         // given
         givenMatchedSetlist();
-        given(setlistCacheRepository.find(SETLIST_FM_ID)).willReturn(Optional.of(FETCHED_SETLIST));
+        given(setlistLoader.load(SETLIST_FM_ID)).willReturn(FETCHED_SETLIST);
 
         // when
-        concertService.getSetlist(CONCERT_ID);
+        SetlistResponse result = concertService.getSetlist(CONCERT_ID);
 
         // then
+        assertThat(result).isEqualTo(FETCHED_SETLIST);
         verify(concertRepository, never()).existsById(any());
-    }
-
-    @Test
-    void should_return_cached_setlist_without_calling_setlist_fm_when_cache_hit() {
-        // given
-        givenMatchedSetlist();
-        given(setlistCacheRepository.find(SETLIST_FM_ID)).willReturn(Optional.of(FETCHED_SETLIST));
-
-        // when
-        SetlistResponse result = concertService.getSetlist(CONCERT_ID);
-
-        // then
-        assertThat(result).isEqualTo(FETCHED_SETLIST);
-        verifyNoInteractions(setlistFmClient);
-    }
-
-    @Test
-    void should_return_fetched_setlist_and_save_to_cache_when_cache_miss() {
-        // given
-        givenMatchedSetlist();
-        given(setlistCacheRepository.find(SETLIST_FM_ID)).willReturn(Optional.empty());
-        given(setlistFmClient.getSetlist(SETLIST_FM_ID)).willReturn(Optional.of(FETCHED_SETLIST));
-
-        // when
-        SetlistResponse result = concertService.getSetlist(CONCERT_ID);
-
-        // then
-        assertThat(result).isEqualTo(FETCHED_SETLIST);
-        verify(setlistCacheRepository).save(SETLIST_FM_ID, FETCHED_SETLIST);
-    }
-
-    @Test
-    void should_return_and_cache_empty_setlist_when_setlist_deleted_on_setlist_fm() {
-        // given
-        givenMatchedSetlist();
-        given(setlistCacheRepository.find(SETLIST_FM_ID)).willReturn(Optional.empty());
-        given(setlistFmClient.getSetlist(SETLIST_FM_ID)).willReturn(Optional.empty());
-
-        // when
-        SetlistResponse result = concertService.getSetlist(CONCERT_ID);
-
-        // then
-        assertThat(result.tracks()).isEmpty();
-        assertThat(result.sourceUrl()).isNull();
-        verify(setlistCacheRepository).save(SETLIST_FM_ID, result);
-    }
-
-    @Test
-    void should_propagate_setlist_unavailable_without_caching_when_setlist_fm_fails() {
-        // given
-        givenMatchedSetlist();
-        given(setlistCacheRepository.find(SETLIST_FM_ID)).willReturn(Optional.empty());
-        given(setlistFmClient.getSetlist(SETLIST_FM_ID)).willThrow(new SetlistUnavailableException());
-
-        // when & then
-        assertThatThrownBy(() -> concertService.getSetlist(CONCERT_ID))
-                .isInstanceOf(SetlistUnavailableException.class)
-                .hasMessage(ErrorCode.SETLIST_TEMPORARILY_UNAVAILABLE.getMessage());
-        verify(setlistCacheRepository, never()).save(any(), any());
     }
 
     // -------------------------------------------------------------------------
@@ -1062,16 +997,6 @@ class ConcertServiceTest {
     // getRecentSetlists
     // -------------------------------------------------------------------------
 
-    /** ID가 1..count인 후보 공연과 setlist.fm ID "fm-{공연 ID}"인 매칭을 스텁한다. */
-    private void givenRecentCandidates(int size, int count) {
-        List<Concert> candidates = LongStream.rangeClosed(1, count)
-                .mapToObj(id -> buildConcert(id, ConcertStatus.ENDED)).toList();
-        given(concertRepository.findRecentWithSetlist(ConcertStatus.ENDED, PageRequest.of(0, size + 2)))
-                .willReturn(candidates);
-        given(setlistRepository.findByConcertIdIn(any())).willReturn(candidates.stream()
-                .map(concert -> buildRecentSetlist(concert.getId(), "fm-" + concert.getId(), 1)).toList());
-    }
-
     private Setlist buildRecentSetlist(Long concertId, String setlistFmId, int collectedDay) {
         return Setlist.builder().concertId(concertId).setlistFmId(setlistFmId)
                 .collectedAt(LocalDateTime.of(2026, 12, collectedDay, 6, 0)).build();
@@ -1093,102 +1018,45 @@ class ConcertServiceTest {
 
         // then
         assertThat(result).isEmpty();
-        verifyNoInteractions(setlistRepository, setlistCacheRepository, setlistFmClient);
+        verifyNoInteractions(setlistRepository, setlistLoader);
     }
 
     @Test
-    void should_return_first_size_candidates_in_order_with_preview_tracks_when_all_cached() {
+    void should_return_loaded_candidates_in_order_with_preview_tracks() {
         // given
-        givenRecentCandidates(2, 4);
-        given(setlistCacheRepository.find(any())).willReturn(Optional.of(buildTracks(5)));
-
-        // when
-        List<RecentSetlistResponse> result = concertService.getRecentSetlists(2, null);
-
-        // then
-        assertThat(result).extracting(item -> item.concert().id()).containsExactly(1L, 2L);
-        assertThat(result.getFirst().trackCount()).isEqualTo(5);
-        assertThat(result.getFirst().previewTracks()).extracting(SetlistTrackDto::order).containsExactly(1, 2, 3);
-        assertThat(result.getFirst().sourceUrl()).isEqualTo("https://www.setlist.fm/setlist/5");
-        verifyNoInteractions(setlistFmClient);
-    }
-
-    @Test
-    void should_fill_from_extra_candidates_when_some_setlists_are_empty_or_failed() {
-        // given
-        givenRecentCandidates(2, 4);
-        given(setlistCacheRepository.find(any())).willReturn(Optional.empty());
-        given(setlistFmClient.getSetlist("fm-1")).willThrow(new SetlistUnavailableException());
-        given(setlistFmClient.getSetlist("fm-2")).willReturn(Optional.of(buildTracks(1)));
-        given(setlistFmClient.getSetlist("fm-3")).willReturn(Optional.empty());
-        given(setlistFmClient.getSetlist("fm-4")).willReturn(Optional.of(buildTracks(4)));
+        given(concertRepository.findRecentWithSetlist(ConcertStatus.ENDED, PageRequest.of(0, 4))).willReturn(
+                LongStream.rangeClosed(1, 4).mapToObj(id -> buildConcert(id, ConcertStatus.ENDED)).toList());
+        given(setlistRepository.findByConcertIdIn(List.of(1L, 2L, 3L, 4L))).willReturn(
+                LongStream.rangeClosed(1, 4).mapToObj(id -> buildRecentSetlist(id, "fm-" + id, 1)).toList());
+        given(setlistLoader.loadRecent(any(), eq(2))).willReturn(Map.of(4L, buildTracks(1), 2L, buildTracks(5)));
 
         // when
         List<RecentSetlistResponse> result = concertService.getRecentSetlists(2, null);
 
         // then
         assertThat(result).extracting(item -> item.concert().id()).containsExactly(2L, 4L);
-        assertThat(result).extracting(RecentSetlistResponse::trackCount).containsExactly(1, 4);
-        verify(setlistCacheRepository, never()).save(eq("fm-1"), any());
-        verify(setlistCacheRepository).save("fm-2", buildTracks(1));
+        assertThat(result).extracting(RecentSetlistResponse::trackCount).containsExactly(5, 1);
+        assertThat(result.getFirst().previewTracks()).extracting(SetlistTrackDto::order).containsExactly(1, 2, 3);
+        assertThat(result.getFirst().sourceUrl()).isEqualTo("https://www.setlist.fm/setlist/5");
     }
 
     @Test
-    void should_return_empty_list_without_caching_when_all_setlists_failed() {
+    void should_load_latest_collected_setlists_in_candidate_order_when_concert_has_multiple_matches() {
         // given
-        givenRecentCandidates(3, 5);
-        given(setlistCacheRepository.find(any())).willReturn(Optional.empty());
-        given(setlistFmClient.getSetlist(any())).willThrow(new SetlistUnavailableException());
-
-        // when
-        List<RecentSetlistResponse> result = concertService.getRecentSetlists(3, null);
-
-        // then
-        assertThat(result).isEmpty();
-        verify(setlistCacheRepository, never()).save(any(), any());
-    }
-
-    @Test
-    void should_use_latest_collected_setlist_when_concert_has_multiple_matches() {
-        // given
-        given(concertRepository.findRecentWithSetlist(any(), any()))
-                .willReturn(List.of(buildConcert(CONCERT_ID, ConcertStatus.ENDED)));
-        given(setlistRepository.findByConcertIdIn(List.of(CONCERT_ID))).willReturn(List.of(
+        given(concertRepository.findRecentWithSetlist(any(), any())).willReturn(List.of(
+                buildConcert(9L, ConcertStatus.ENDED), buildConcert(CONCERT_ID, ConcertStatus.ENDED)));
+        given(setlistRepository.findByConcertIdIn(List.of(9L, CONCERT_ID))).willReturn(List.of(
                 buildRecentSetlist(CONCERT_ID, "old", 1),
                 buildRecentSetlist(CONCERT_ID, "latest", 3),
-                buildRecentSetlist(CONCERT_ID, "middle", 2)));
-        given(setlistCacheRepository.find("latest")).willReturn(Optional.of(buildTracks(2)));
+                buildRecentSetlist(CONCERT_ID, "middle", 2),
+                buildRecentSetlist(9L, "other", 1)));
+        ArgumentCaptor<Map<Long, String>> setlistFmIds = ArgumentCaptor.captor();
 
         // when
-        List<RecentSetlistResponse> result = concertService.getRecentSetlists(3, null);
+        concertService.getRecentSetlists(3, null);
 
         // then
-        assertThat(result).extracting(RecentSetlistResponse::trackCount).containsExactly(2);
-    }
-
-    @Test
-    void should_return_cached_setlists_at_deadline_with_two_concurrent_calls_when_setlist_fm_hangs() {
-        // given
-        givenRecentCandidates(10, 12);
-        given(setlistCacheRepository.find(any())).willReturn(Optional.empty());
-        given(setlistCacheRepository.find("fm-12")).willReturn(Optional.of(buildTracks(3)));
-        CountDownLatch release = new CountDownLatch(1);
-        given(setlistFmClient.getSetlist(any())).willAnswer(invocation -> {
-            release.await();
-            return Optional.of(buildTracks(3));
-        });
-
-        // when
-        long start = System.nanoTime();
-        List<RecentSetlistResponse> result = concertService.getRecentSetlists(10, null);
-        long elapsedMillis = (System.nanoTime() - start) / 1_000_000;
-
-        // then
-        assertThat(result).extracting(item -> item.concert().id()).containsExactly(12L);
-        assertThat(elapsedMillis).isBetween(3_900L, 5_000L);
-        release.countDown();
-        // 시작한 2건은 끝나서 캐시에 남고, 대기하던 조회는 취소돼 호출되지 않는다
-        verify(setlistCacheRepository, timeout(2_000).times(2)).save(any(), any());
-        verify(setlistFmClient, times(2)).getSetlist(any());
+        verify(setlistLoader).loadRecent(setlistFmIds.capture(), eq(3));
+        assertThat(setlistFmIds.getValue()).containsExactly(entry(9L, "other"), entry(CONCERT_ID, "latest"));
     }
 }

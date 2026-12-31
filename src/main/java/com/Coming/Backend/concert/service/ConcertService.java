@@ -21,19 +21,16 @@ import com.Coming.Backend.concert.entity.ConcertStatus;
 import com.Coming.Backend.concert.entity.Concert;
 import com.Coming.Backend.concert.entity.ConcertArtist;
 import com.Coming.Backend.concert.entity.Setlist;
-import com.Coming.Backend.concert.client.SetlistFmClient;
 import com.Coming.Backend.concert.exception.ConcertNotFoundException;
 import com.Coming.Backend.concert.exception.SetlistUnavailableException;
 import com.Coming.Backend.concert.repository.ConcertArtistRepository;
 import com.Coming.Backend.concert.repository.ConcertBookingLinkRepository;
 import com.Coming.Backend.concert.repository.ConcertRepository;
 import com.Coming.Backend.concert.repository.SetlistRepository;
-import com.Coming.Backend.concert.repository.SetlistCacheRepository;
 import com.Coming.Backend.rating.dto.RatingSummary;
 import com.Coming.Backend.rating.entity.RatingTargetType;
 import com.Coming.Backend.rating.service.RatingService;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -44,7 +41,6 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -53,13 +49,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import java.util.function.BinaryOperator;
 import java.util.stream.Collectors;
 
@@ -69,7 +58,6 @@ import static com.Coming.Backend.concert.entity.ConcertStatus.ONGOING;
 import static com.Coming.Backend.concert.entity.ConcertStatus.PENDING;
 import static com.Coming.Backend.concert.entity.ConcertStatus.UPCOMING;
 
-@Slf4j
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
@@ -80,8 +68,6 @@ public class ConcertService {
     private static final SetlistResponse EMPTY_SETLIST = new SetlistResponse(List.of(), null);
     private static final int RECENT_SETLIST_EXTRA_CANDIDATES = 2;
     private static final int RECENT_SETLIST_PREVIEW_TRACKS = 3;
-    private static final int RECENT_SETLIST_CONCURRENCY = 2;
-    private static final Duration RECENT_SETLIST_DEADLINE = Duration.ofSeconds(4);
 
     private final ConcertRepository concertRepository;
     private final ConcertArtistRepository concertArtistRepository;
@@ -91,14 +77,9 @@ public class ConcertService {
     private final UserConcertCalendarRepository userConcertCalendarRepository;
     private final UserFollowArtistRepository userFollowArtistRepository;
     private final SetlistRepository setlistRepository;
-    private final SetlistCacheRepository setlistCacheRepository;
-    private final SetlistFmClient setlistFmClient;
+    private final SetlistLoader setlistLoader;
     private final RatingService ratingService;
     private final PlatformTransactionManager transactionManager;
-
-    // setlist.fm의 초당 호출 제한 때문에 요청마다가 아니라 서버 전체에서 동시 호출 수를 묶는다
-    private final ExecutorService recentSetlistExecutor = Executors.newFixedThreadPool(
-            RECENT_SETLIST_CONCURRENCY, Thread.ofPlatform().daemon().name("recent-setlist-", 0).factory());
 
     /**
      * 예정·진행 중 공연을 조회수 순으로 최대 10건 반환한다. 모자라도 종료·취소 공연으로 채우지 않는다.
@@ -152,17 +133,7 @@ public class ConcertService {
             }
             return EMPTY_SETLIST;
         }
-        return loadSetlist(matched.get().getSetlistFmId());
-    }
-
-    private SetlistResponse loadSetlist(String setlistFmId) {
-        Optional<SetlistResponse> cached = setlistCacheRepository.find(setlistFmId);
-        if (cached.isPresent()) {
-            return cached.get();
-        }
-        SetlistResponse fetched = setlistFmClient.getSetlist(setlistFmId).orElse(EMPTY_SETLIST);
-        setlistCacheRepository.save(setlistFmId, fetched);
-        return fetched;
+        return setlistLoader.load(matched.get().getSetlistFmId());
     }
 
     /**
@@ -179,7 +150,7 @@ public class ConcertService {
         if (candidates.isEmpty()) {
             return List.of();
         }
-        Map<Long, SetlistResponse> setlists = loadRecentSetlists(candidates, size);
+        Map<Long, SetlistResponse> setlists = setlistLoader.loadRecent(findLatestSetlistFmIds(candidates), size);
         List<Concert> concerts = candidates.stream()
                 .filter(concert -> setlists.containsKey(concert.getId()))
                 .toList();
@@ -199,53 +170,21 @@ public class ConcertService {
     }
 
     /**
-     * 후보 순서대로 곡이 있는 셋리스트를 최대 size건 모은다. 키는 공연 ID.
+     * 공연별로 가장 최근에 수집한 매칭의 setlist.fm ID를 후보 순서대로 반환한다. 키는 공연 ID.
      */
-    private Map<Long, SetlistResponse> loadRecentSetlists(List<Concert> candidates, int size) {
-        long deadline = System.nanoTime() + RECENT_SETLIST_DEADLINE.toNanos();
-        Map<Long, Future<SetlistResponse>> futures = submitSetlistLoads(candidates);
-        Map<Long, SetlistResponse> setlists = new LinkedHashMap<>();
-        try {
-            for (Map.Entry<Long, Future<SetlistResponse>> entry : futures.entrySet()) {
-                if (setlists.size() == size) {
-                    break;
-                }
-                try {
-                    SetlistResponse setlist = entry.getValue().get(deadline - System.nanoTime(), TimeUnit.NANOSECONDS);
-                    if (!setlist.tracks().isEmpty()) {
-                        setlists.put(entry.getKey(), setlist);
-                    }
-                } catch (ExecutionException | TimeoutException e) {
-                    log.warn("최근 셋리스트에서 제외 — concertId: {}, error: {}", entry.getKey(), e.toString());
-                }
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        } finally {
-            // 대기 중인 조회만 취소한다. 이미 시작한 조회는 끝까지 실행해 다음 요청이 쓸 캐시를 채운다
-            futures.values().forEach(future -> future.cancel(false));
-        }
-        return setlists;
-    }
-
-    private Map<Long, Future<SetlistResponse>> submitSetlistLoads(List<Concert> candidates) {
+    private Map<Long, String> findLatestSetlistFmIds(List<Concert> candidates) {
         List<Long> concertIds = candidates.stream().map(Concert::getId).toList();
         Map<Long, Setlist> latestSetlists = setlistRepository.findByConcertIdIn(concertIds).stream()
                 .collect(Collectors.toMap(Setlist::getConcertId, setlist -> setlist,
                         BinaryOperator.maxBy(Comparator.comparing(Setlist::getCollectedAt))));
-        Map<Long, Future<SetlistResponse>> futures = new LinkedHashMap<>();
+        Map<Long, String> setlistFmIds = new LinkedHashMap<>();
         for (Long concertId : concertIds) {
             Setlist matched = latestSetlists.get(concertId);
-            if (matched == null) {
-                continue;
+            if (matched != null) {
+                setlistFmIds.put(concertId, matched.getSetlistFmId());
             }
-            String setlistFmId = matched.getSetlistFmId();
-            // 캐시에 있으면 다른 요청의 느린 조회 뒤에서 기다리지 않도록 바로 꺼낸다
-            futures.put(concertId, setlistCacheRepository.find(setlistFmId)
-                    .<Future<SetlistResponse>>map(CompletableFuture::completedFuture)
-                    .orElseGet(() -> recentSetlistExecutor.submit(() -> loadSetlist(setlistFmId))));
         }
-        return futures;
+        return setlistFmIds;
     }
 
     /**
