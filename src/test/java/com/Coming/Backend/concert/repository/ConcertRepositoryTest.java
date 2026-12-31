@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.Coming.Backend.common.util.LikeEscapeUtils;
 import com.Coming.Backend.concert.entity.Concert;
 import com.Coming.Backend.concert.entity.ConcertStatus;
+import com.Coming.Backend.concert.entity.Setlist;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -34,6 +35,9 @@ class ConcertRepositoryTest {
 
     @Autowired
     private ConcertRepository concertRepository;
+
+    @Autowired
+    private SetlistRepository setlistRepository;
 
     @Autowired
     private TestEntityManager entityManager;
@@ -284,6 +288,56 @@ class ConcertRepositoryTest {
         // then
         assertThat(result).extracting(Concert::getId)
                 .containsExactlyElementsOf(ids.reversed().subList(0, 10));
+    }
+
+    // -------------------------------------------------------------------------
+    // findRecentWithSetlist
+    // -------------------------------------------------------------------------
+
+    private Setlist saveSetlist(Concert concert) {
+        return setlistRepository.save(Setlist.builder()
+                .concertId(concert.getId())
+                .setlistFmId(UUID.randomUUID().toString())
+                .collectedAt(LocalDateTime.of(2026, 12, 1, 6, 0))
+                .build());
+    }
+
+    @Test
+    void should_return_ended_concerts_with_setlist_once_ordered_by_end_date_and_id_desc() {
+        // given
+        Concert older = saveConcert(ConcertStatus.ENDED, FAR_FUTURE.minusDays(1));
+        Concert sameDayFirst = saveConcert(ConcertStatus.ENDED);
+        Concert sameDaySecond = saveConcert(ConcertStatus.ENDED);
+        Concert upcoming = saveConcert(ConcertStatus.UPCOMING);
+        Concert cancelled = saveConcert(ConcertStatus.CANCELLED);
+        saveConcert(ConcertStatus.ENDED); // 셋리스트 없음
+        List.of(older, sameDayFirst, sameDayFirst, sameDaySecond, upcoming, cancelled).forEach(this::saveSetlist);
+
+        // when
+        List<Concert> result = concertRepository.findRecentWithSetlist(ConcertStatus.ENDED, PageRequest.of(0, 3));
+
+        // then
+        assertThat(result).extracting(Concert::getId)
+                .containsExactly(sameDaySecond.getId(), sameDayFirst.getId(), older.getId());
+    }
+
+    @Test
+    void should_return_all_setlists_of_given_concerts_only() {
+        // given
+        Concert first = saveConcert(ConcertStatus.ENDED);
+        Concert second = saveConcert(ConcertStatus.ENDED);
+        Concert other = saveConcert(ConcertStatus.ENDED);
+        Setlist firstA = saveSetlist(first);
+        Setlist firstB = saveSetlist(first);
+        Setlist secondA = saveSetlist(second);
+        saveSetlist(other);
+
+        // when
+        List<Setlist> result = setlistRepository.findByConcertIdIn(List.of(first.getId(), second.getId()));
+
+        // then
+        assertThat(result).extracting(Setlist::getId)
+                .containsExactlyInAnyOrder(firstA.getId(), firstB.getId(), secondA.getId());
     }
 
     // -------------------------------------------------------------------------

@@ -5,6 +5,7 @@ import com.Coming.Backend.common.util.SortPropertyValidator;
 import com.Coming.Backend.concert.dto.ConcertDetailResponse;
 import com.Coming.Backend.concert.dto.ConcertStatsResponse;
 import com.Coming.Backend.concert.dto.ConcertSummaryResponse;
+import com.Coming.Backend.concert.dto.RecentSetlistResponse;
 import com.Coming.Backend.concert.dto.SetlistResponse;
 import com.Coming.Backend.concert.entity.ConcertStatus;
 import com.Coming.Backend.concert.exception.UnauthorizedException;
@@ -99,6 +100,15 @@ public class ConcertController {
             throw new UnauthorizedException();
         }
         return ResponseEntity.ok(concertService.getTicketingConcerts(userId, following));
+    }
+
+    @Operation(summary = "최근 종료 공연 셋리스트 미리보기 조회")
+    @ApiResponse(responseCode = "400", description = "INVALID_INPUT (size가 1~10 범위를 벗어남)")
+    @GetMapping("/setlists/recent")
+    public ResponseEntity<List<RecentSetlistResponse>> getRecentSetlists(
+            @RequestParam(defaultValue = "3") @Min(1) @Max(10) int size,
+            @AuthenticationPrincipal Long userId) {
+        return ResponseEntity.ok(concertService.getRecentSetlists(size, userId));
     }
 
     @Operation(summary = "셋리스트 조회")
