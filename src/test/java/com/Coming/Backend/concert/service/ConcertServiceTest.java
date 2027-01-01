@@ -1024,7 +1024,7 @@ class ConcertServiceTest {
     @Test
     void should_return_loaded_candidates_in_order_with_preview_tracks() {
         // given
-        given(concertRepository.findRecentWithSetlist(ConcertStatus.ENDED, PageRequest.of(0, 4))).willReturn(
+        given(concertRepository.findRecentWithSetlist(ConcertStatus.ENDED, PageRequest.of(0, 20))).willReturn(
                 LongStream.rangeClosed(1, 4).mapToObj(id -> buildConcert(id, ConcertStatus.ENDED)).toList());
         given(setlistRepository.findByConcertIdIn(List.of(1L, 2L, 3L, 4L))).willReturn(
                 LongStream.rangeClosed(1, 4).mapToObj(id -> buildRecentSetlist(id, "fm-" + id, 1)).toList());
