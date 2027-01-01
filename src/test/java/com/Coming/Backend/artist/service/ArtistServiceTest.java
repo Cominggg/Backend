@@ -10,6 +10,8 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 
 import com.Coming.Backend.artist.dto.FollowingArtistResponse;
 import com.Coming.Backend.artist.exception.AlreadyFollowingException;
@@ -33,7 +35,9 @@ import com.Coming.Backend.common.exception.InvalidInputException;
 import com.Coming.Backend.common.response.PageResponse;
 import com.Coming.Backend.concert.entity.Concert;
 import com.Coming.Backend.concert.entity.ConcertStatus;
+import com.Coming.Backend.concert.entity.Setlist;
 import com.Coming.Backend.concert.repository.ConcertRepository;
+import com.Coming.Backend.concert.repository.SetlistRepository;
 import com.Coming.Backend.report.entity.ReportReason;
 import java.time.LocalDate;
 import java.util.List;
@@ -70,6 +74,9 @@ class ArtistServiceTest {
 
     @Mock
     private ConcertRepository concertRepository;
+
+    @Mock
+    private SetlistRepository setlistRepository;
 
     @Mock
     private UserStatusValidator userStatusValidator;
@@ -620,6 +627,43 @@ class ArtistServiceTest {
         // then
         assertThat(response.content()).hasSize(1);
         assertThat(response.content().get(0).status()).isEqualTo("CANCELLED");
+    }
+
+    @Test
+    void should_mark_has_setlist_only_for_matched_concerts_with_single_query() {
+        // given — 1번 공연은 셋리스트가 2건 매칭, 2번 공연은 없음
+        Page<Concert> page = new PageImpl<>(
+                List.of(buildConcert(1L, ConcertStatus.ENDED), buildConcert(2L, ConcertStatus.ENDED)), PAGEABLE, 2);
+        given(artistRepository.existsById(ARTIST_ID)).willReturn(true);
+        given(concertRepository.findAllByArtistId(eq(ARTIST_ID), any(LocalDate.class), anyList(), any(Pageable.class)))
+                .willReturn(page);
+        given(setlistRepository.findByConcertIdIn(List.of(1L, 2L))).willReturn(List.of(
+                Setlist.builder().concertId(1L).setlistFmId("a").build(),
+                Setlist.builder().concertId(1L).setlistFmId("b").build()));
+
+        // when
+        PageResponse<ArtistConcertResponse> response = artistService.getArtistConcerts(ARTIST_ID, "all", PAGEABLE);
+
+        // then
+        assertThat(response.content()).extracting(ArtistConcertResponse::hasSetlist).containsExactly(true, false);
+        verify(setlistRepository).findByConcertIdIn(List.of(1L, 2L));
+        verifyNoMoreInteractions(setlistRepository);
+    }
+
+    @Test
+    void should_return_empty_page_without_setlist_query_when_artist_has_no_concerts() {
+        // given
+        given(artistRepository.existsById(ARTIST_ID)).willReturn(true);
+        given(concertRepository.findAllByArtistId(eq(ARTIST_ID), any(LocalDate.class), anyList(), any(Pageable.class)))
+                .willReturn(new PageImpl<>(List.of(), PAGEABLE, 0));
+
+        // when
+        PageResponse<ArtistConcertResponse> response = artistService.getArtistConcerts(ARTIST_ID, "all", PAGEABLE);
+
+        // then
+        assertThat(response.content()).isEmpty();
+        assertThat(response.totalElements()).isZero();
+        verifyNoInteractions(setlistRepository);
     }
 
     @Test
