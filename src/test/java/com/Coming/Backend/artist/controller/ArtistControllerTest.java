@@ -184,7 +184,7 @@ class ArtistControllerTest {
         ArtistConcertResponse concert = new ArtistConcertResponse(
                 1L, "YOASOBI CONCERT",
                 LocalDate.of(2024, 6, 1), LocalDate.of(2024, 6, 3),
-                "올림픽공원", "공연완료"
+                "올림픽공원", "https://img.comingg.com/concerts/1.webp", "공연완료"
         );
         PageResponse<ArtistConcertResponse> pageResponse = new PageResponse<>(List.of(concert), 0, 10, 1, 1);
         given(artistService.getArtistConcerts(eq(ARTIST_ID), eq("all"), any(Pageable.class)))
@@ -196,6 +196,7 @@ class ArtistControllerTest {
                 .andExpect(jsonPath("$.content").isArray())
                 .andExpect(jsonPath("$.content.length()").value(1))
                 .andExpect(jsonPath("$.content[0].title").value("YOASOBI CONCERT"))
+                .andExpect(jsonPath("$.content[0].posterUrl").value("https://img.comingg.com/concerts/1.webp"))
                 .andExpect(jsonPath("$.page").value(0))
                 .andExpect(jsonPath("$.totalElements").value(1));
     }

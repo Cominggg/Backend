@@ -31,6 +31,7 @@ import com.Coming.Backend.auth.exception.RefreshTokenInvalidException;
 import com.Coming.Backend.auth.exception.UserNotFoundException;
 import com.Coming.Backend.auth.exception.UserSuspendedException;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.test.util.ReflectionTestUtils;
 import com.Coming.Backend.auth.jwt.JwtProvider;
 import com.Coming.Backend.auth.jwt.RefreshTokenClaims;
 import com.Coming.Backend.auth.repository.BlacklistRepository;
@@ -48,6 +49,7 @@ import com.Coming.Backend.report.entity.ReportReason;
 import com.Coming.Backend.upload.service.UserUploadOpenPolicy;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -492,6 +494,29 @@ class AuthServiceTest {
 
         // then
         assertThat(response.agreedMarketing()).isFalse();
+    }
+
+    @Test
+    void should_return_provider_and_created_at_in_every_me_response() {
+        // given
+        LocalDateTime createdAt = LocalDateTime.of(2026, 9, 8, 10, 0);
+        User user = buildUser();
+        ReflectionTestUtils.setField(user, "createdAt", createdAt);
+        given(userRepository.findById(USER_ID)).willReturn(Optional.of(user));
+        given(userRepository.findByIdForUpdate(USER_ID)).willReturn(Optional.of(user));
+
+        // when
+        List<MeResponse> responses = List.of(
+                authService.getMe(USER_ID),
+                authService.updateMe(USER_ID, "새닉네임"),
+                authService.updateProfileImage(USER_ID, "https://img.comingg.com/profiles/a.webp"),
+                authService.deleteProfileImage(USER_ID));
+
+        // then
+        assertThat(responses).allSatisfy(response -> {
+            assertThat(response.provider()).isEqualTo("google");
+            assertThat(response.createdAt()).isEqualTo(createdAt);
+        });
     }
 
     // -------------------------------------------------------------------------

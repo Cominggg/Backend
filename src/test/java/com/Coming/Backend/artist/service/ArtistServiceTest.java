@@ -112,6 +112,7 @@ class ArtistServiceTest {
                 .startDate(LocalDate.of(2024, 6, 1))
                 .endDate(LocalDate.of(2024, 6, 3))
                 .venueName("올림픽공원")
+                .posterUrl("https://img.comingg.com/concerts/" + id + ".webp")
                 .status(status)
                 .viewCount(0L)
                 .kopisUpdateDate(LocalDate.now())
@@ -553,22 +554,30 @@ class ArtistServiceTest {
     // getArtistConcerts
     // -------------------------------------------------------------------------
 
+    // 정렬은 탭별로 고정이라 클라이언트가 보낸 sort는 repository에 전달되지 않아야 한다.
+    private static final Pageable CLIENT_SORTED = PageRequest.of(1, 25, Sort.by("title"));
+    private static final Pageable NEAREST_FIRST = PageRequest.of(1, 25,
+            Sort.by(Sort.Order.asc("startDate"), Sort.Order.asc("id")));
+    private static final Pageable LATEST_FIRST = PageRequest.of(1, 25,
+            Sort.by(Sort.Order.desc("startDate"), Sort.Order.desc("id")));
+
     @Test
     void should_return_all_concerts_when_tab_is_all() {
         // given
         Concert concert = buildConcert(1L, ConcertStatus.ENDED);
         Page<Concert> page = new PageImpl<>(List.of(concert), PAGEABLE, 1);
         given(artistRepository.existsById(ARTIST_ID)).willReturn(true);
-        given(concertRepository.findAllByArtistId(eq(ARTIST_ID), any(LocalDate.class), anyList(), eq(PAGEABLE)))
+        given(concertRepository.findAllByArtistId(eq(ARTIST_ID), any(LocalDate.class), anyList(), eq(LATEST_FIRST)))
                 .willReturn(page);
 
         // when
-        PageResponse<ArtistConcertResponse> response = artistService.getArtistConcerts(ARTIST_ID, "all", PAGEABLE);
+        PageResponse<ArtistConcertResponse> response = artistService.getArtistConcerts(ARTIST_ID, "all", CLIENT_SORTED);
 
         // then
         assertThat(response.content()).hasSize(1);
         assertThat(response.content().get(0).status()).isEqualTo("ENDED");
         assertThat(response.content().get(0).venue()).isEqualTo("올림픽공원");
+        assertThat(response.content().get(0).posterUrl()).isEqualTo("https://img.comingg.com/concerts/1.webp");
     }
 
     @Test
@@ -581,11 +590,11 @@ class ArtistServiceTest {
                 eq(ARTIST_ID),
                 eq(List.of(ConcertStatus.UPCOMING, ConcertStatus.ONGOING)),
                 any(LocalDate.class),
-                eq(PAGEABLE)
+                eq(NEAREST_FIRST)
         )).willReturn(page);
 
         // when
-        PageResponse<ArtistConcertResponse> response = artistService.getArtistConcerts(ARTIST_ID, "upcoming", PAGEABLE);
+        PageResponse<ArtistConcertResponse> response = artistService.getArtistConcerts(ARTIST_ID, "upcoming", CLIENT_SORTED);
 
         // then
         assertThat(response.content()).hasSize(1);
@@ -602,11 +611,11 @@ class ArtistServiceTest {
                 eq(ARTIST_ID),
                 eq(List.of(ConcertStatus.ENDED, ConcertStatus.CANCELLED)),
                 any(LocalDate.class),
-                eq(PAGEABLE)
+                eq(LATEST_FIRST)
         )).willReturn(page);
 
         // when
-        PageResponse<ArtistConcertResponse> response = artistService.getArtistConcerts(ARTIST_ID, "past", PAGEABLE);
+        PageResponse<ArtistConcertResponse> response = artistService.getArtistConcerts(ARTIST_ID, "past", CLIENT_SORTED);
 
         // then
         assertThat(response.content()).hasSize(1);

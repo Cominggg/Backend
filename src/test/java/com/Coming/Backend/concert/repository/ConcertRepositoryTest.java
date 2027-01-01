@@ -5,7 +5,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.Coming.Backend.common.util.LikeEscapeUtils;
 import com.Coming.Backend.concert.entity.Concert;
 import com.Coming.Backend.concert.entity.ConcertStatus;
+import com.Coming.Backend.concert.entity.Setlist;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -13,13 +16,18 @@ import java.util.List;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
+import org.springframework.boot.jpa.test.autoconfigure.TestEntityManager;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.util.StreamUtils;
 
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
@@ -27,6 +35,12 @@ class ConcertRepositoryTest {
 
     @Autowired
     private ConcertRepository concertRepository;
+
+    @Autowired
+    private SetlistRepository setlistRepository;
+
+    @Autowired
+    private TestEntityManager entityManager;
 
     private static final List<ConcertStatus> HIDDEN = List.of(ConcertStatus.EXCLUDED, ConcertStatus.PENDING);
 
@@ -220,5 +234,142 @@ class ConcertRepositoryTest {
         // then
         assertThat(result.getContent()).extracting(Concert::getId).containsExactly(literal.getId());
         assertThat(result.getTotalElements()).isEqualTo(1);
+    }
+
+    // -------------------------------------------------------------------------
+    // findTop10Popular
+    // -------------------------------------------------------------------------
+
+    private static final List<ConcertStatus> POPULAR_STATUSES = List.of(ConcertStatus.UPCOMING, ConcertStatus.ONGOING);
+
+    // 로컬 DB의 기존 공연보다 앞에 오도록 큰 조회수를 준다
+    private Long savePopularConcert(ConcertStatus status, long extraViewCount) {
+        return concertRepository.save(Concert.builder()
+                .title(uniqueTitle)
+                .startDate(FAR_FUTURE)
+                .endDate(FAR_FUTURE)
+                .venueName("올림픽공원 KSPO DOME")
+                .status(status)
+                .viewCount(1_000_000_000L + extraViewCount)
+                .kopisUpdateDate(LocalDate.of(2026, 10, 1))
+                .build()).getId();
+    }
+
+    @Test
+    void should_return_only_given_statuses_in_view_count_order_when_finding_popular() {
+        // given
+        Long upcoming = savePopularConcert(ConcertStatus.UPCOMING, 1);
+        Long ongoing = savePopularConcert(ConcertStatus.ONGOING, 2);
+        Long ended = savePopularConcert(ConcertStatus.ENDED, 3);
+        Long cancelled = savePopularConcert(ConcertStatus.CANCELLED, 4);
+        Long excluded = savePopularConcert(ConcertStatus.EXCLUDED, 5);
+        Long pending = savePopularConcert(ConcertStatus.PENDING, 6);
+
+        // when
+        List<Concert> result = concertRepository.findTop10Popular(POPULAR_STATUSES);
+
+        // then
+        assertThat(result).extracting(Concert::getId)
+                .startsWith(ongoing, upcoming)
+                .doesNotContain(ended, cancelled, excluded, pending);
+    }
+
+    @Test
+    void should_return_latest_10_by_id_when_more_than_10_popular_concerts_have_same_view_count() {
+        // given
+        List<Long> ids = new ArrayList<>();
+        for (int i = 0; i < 11; i++) {
+            ids.add(savePopularConcert(ConcertStatus.UPCOMING, 0));
+        }
+
+        // when
+        List<Concert> result = concertRepository.findTop10Popular(POPULAR_STATUSES);
+
+        // then
+        assertThat(result).extracting(Concert::getId)
+                .containsExactlyElementsOf(ids.reversed().subList(0, 10));
+    }
+
+    // -------------------------------------------------------------------------
+    // findRecentWithSetlist
+    // -------------------------------------------------------------------------
+
+    private Setlist saveSetlist(Concert concert) {
+        return setlistRepository.save(Setlist.builder()
+                .concertId(concert.getId())
+                .setlistFmId(UUID.randomUUID().toString())
+                .collectedAt(LocalDateTime.of(2026, 12, 1, 6, 0))
+                .build());
+    }
+
+    @Test
+    void should_return_ended_concerts_with_setlist_once_ordered_by_end_date_and_id_desc() {
+        // given
+        Concert older = saveConcert(ConcertStatus.ENDED, FAR_FUTURE.minusDays(1));
+        Concert sameDayFirst = saveConcert(ConcertStatus.ENDED);
+        Concert sameDaySecond = saveConcert(ConcertStatus.ENDED);
+        Concert upcoming = saveConcert(ConcertStatus.UPCOMING);
+        Concert cancelled = saveConcert(ConcertStatus.CANCELLED);
+        saveConcert(ConcertStatus.ENDED); // 셋리스트 없음
+        List.of(older, sameDayFirst, sameDayFirst, sameDaySecond, upcoming, cancelled).forEach(this::saveSetlist);
+
+        // when
+        List<Concert> result = concertRepository.findRecentWithSetlist(ConcertStatus.ENDED, PageRequest.of(0, 3));
+
+        // then
+        assertThat(result).extracting(Concert::getId)
+                .containsExactly(sameDaySecond.getId(), sameDayFirst.getId(), older.getId());
+    }
+
+    @Test
+    void should_return_all_setlists_of_given_concerts_only() {
+        // given
+        Concert first = saveConcert(ConcertStatus.ENDED);
+        Concert second = saveConcert(ConcertStatus.ENDED);
+        Concert other = saveConcert(ConcertStatus.ENDED);
+        Setlist firstA = saveSetlist(first);
+        Setlist firstB = saveSetlist(first);
+        Setlist secondA = saveSetlist(second);
+        saveSetlist(other);
+
+        // when
+        List<Setlist> result = setlistRepository.findByConcertIdIn(List.of(first.getId(), second.getId()));
+
+        // then
+        assertThat(result).extracting(Setlist::getId)
+                .containsExactlyInAnyOrder(firstA.getId(), firstB.getId(), secondA.getId());
+    }
+
+    // -------------------------------------------------------------------------
+    // V53__normalize_duplicated_concert_venue_name.sql
+    // -------------------------------------------------------------------------
+
+    @ParameterizedTest
+    @CsvSource({
+            "고척스카이돔 (고척스카이돔), 고척스카이돔",
+            "KT&G 상상마당 라이브홀 [마포] (KT&G 상상마당 라이브홀 [마포] ), KT&G 상상마당 라이브홀 [마포]",
+            "예스24 라이브홀 (구. 악스코리아) (예스24 라이브홀 (구. 악스코리아)), 예스24 라이브홀 (구. 악스코리아)",
+            "무신사 개러지 (구. 왓챠홀) (무신사 개러지 (구. 왓챠홀) ), 무신사 개러지 (구. 왓챠홀)",
+            "올림픽공원 (올림픽홀), 올림픽공원 (올림픽홀)",
+            "예스24 라이브홀 (구. 악스코리아), 예스24 라이브홀 (구. 악스코리아)",
+            "롤링홀 (롤링홀  ), 롤링홀 (롤링홀  )",
+            "롤링홀, 롤링홀"
+    })
+    void should_collapse_only_duplicated_venue_name_when_v53_migration_runs(String before, String expected)
+            throws IOException {
+        // given
+        Concert concert = saveConcert(ConcertStatus.UPCOMING);
+        concert.update(null, null, null, null, before, null, null, null);
+        entityManager.flush();
+        String migrationSql = StreamUtils.copyToString(
+                new ClassPathResource("db/migration/V53__normalize_duplicated_concert_venue_name.sql").getInputStream(),
+                StandardCharsets.UTF_8);
+
+        // when
+        entityManager.getEntityManager().createNativeQuery(migrationSql).executeUpdate();
+        entityManager.clear();
+
+        // then
+        assertThat(concertRepository.findById(concert.getId()).orElseThrow().getVenueName()).isEqualTo(expected);
     }
 }

@@ -16,9 +16,13 @@ import org.springframework.data.core.PropertyReferenceException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.validation.BindingResult;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -26,10 +30,16 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.allOf;
+import static org.hamcrest.Matchers.containsString;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @ExtendWith(MockitoExtension.class)
 class GlobalExceptionHandlerTest {
@@ -229,6 +239,32 @@ class GlobalExceptionHandlerTest {
         assertThat(response.getBody()).isNotNull();
         assertThat(response.getBody().code()).isEqualTo("INVALID_INPUT");
         assertThat(response.getBody().message()).isEqualTo(ErrorCode.INVALID_INPUT.getMessage());
+    }
+
+    @RestController
+    static class WriteOnlyController {
+
+        @PutMapping("/write-only")
+        void put() {
+        }
+
+        @DeleteMapping("/write-only")
+        void delete() {
+        }
+    }
+
+    @Test
+    void should_return_405_with_allow_header_without_discord_alert_when_method_not_supported() throws Exception {
+        // when & then
+        MockMvcBuilders.standaloneSetup(new WriteOnlyController())
+                .setControllerAdvice(handler)
+                .build()
+                .perform(get("/write-only"))
+                .andExpect(status().isMethodNotAllowed())
+                .andExpect(header().string("Allow", allOf(containsString("PUT"), containsString("DELETE"))))
+                .andExpect(jsonPath("$.code").value("METHOD_NOT_ALLOWED"))
+                .andExpect(jsonPath("$.message").value(ErrorCode.METHOD_NOT_ALLOWED.getMessage()));
+        then(discordNotifier).shouldHaveNoInteractions();
     }
 
     @Test

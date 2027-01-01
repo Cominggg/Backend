@@ -8,6 +8,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -44,17 +45,22 @@ public interface ConcertRepository extends JpaRepository<Concert, Long> {
 
     @Query("""
             SELECT c FROM Concert c
-            WHERE c.status NOT IN :hidden
-            ORDER BY
-                CASE WHEN c.status = com.Coming.Backend.concert.entity.ConcertStatus.UPCOMING THEN 0
-                     WHEN c.status = com.Coming.Backend.concert.entity.ConcertStatus.ONGOING  THEN 0
-                     WHEN c.status = com.Coming.Backend.concert.entity.ConcertStatus.ENDED    THEN 1
-                     ELSE 2
-                END ASC,
-                c.viewCount DESC
+            WHERE c.status IN :statuses
+            ORDER BY c.viewCount DESC, c.id DESC
             LIMIT 10
             """)
-    List<Concert> findTop10Popular(@Param("hidden") Collection<ConcertStatus> hidden);
+    List<Concert> findTop10Popular(@Param("statuses") Collection<ConcertStatus> statuses);
+
+    // 트랜잭션 밖에서 불려도 조회 직후 커넥션을 반납하도록 자체 트랜잭션을 둔다
+    @Transactional(readOnly = true)
+    // setlist 행이 여러 개인 공연이 중복되지 않도록 조인 대신 EXISTS를 쓴다
+    @Query("""
+            SELECT c FROM Concert c
+            WHERE c.status = :status
+            AND EXISTS (SELECT 1 FROM Setlist s WHERE s.concertId = c.id)
+            ORDER BY c.endDate DESC, c.id DESC
+            """)
+    List<Concert> findRecentWithSetlist(@Param("status") ConcertStatus status, Pageable pageable);
 
     @Query("SELECT COUNT(c) FROM Concert c WHERE YEAR(c.startDate) = :year AND MONTH(c.startDate) = :month")
     int countByYearAndMonth(@Param("year") int year, @Param("month") int month);

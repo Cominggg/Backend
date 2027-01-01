@@ -14,20 +14,19 @@ import com.Coming.Backend.concert.dto.ArtistSummary;
 import com.Coming.Backend.concert.dto.ConcertDetailResponse;
 import com.Coming.Backend.concert.dto.ConcertStatsResponse;
 import com.Coming.Backend.concert.dto.ConcertSummaryResponse;
+import com.Coming.Backend.concert.dto.RecentSetlistResponse;
 import com.Coming.Backend.concert.dto.SetlistResponse;
 import com.Coming.Backend.concert.dto.TicketLinkDto;
 import com.Coming.Backend.concert.entity.ConcertStatus;
 import com.Coming.Backend.concert.entity.Concert;
 import com.Coming.Backend.concert.entity.ConcertArtist;
 import com.Coming.Backend.concert.entity.Setlist;
-import com.Coming.Backend.concert.client.SetlistFmClient;
 import com.Coming.Backend.concert.exception.ConcertNotFoundException;
 import com.Coming.Backend.concert.exception.SetlistUnavailableException;
 import com.Coming.Backend.concert.repository.ConcertArtistRepository;
 import com.Coming.Backend.concert.repository.ConcertBookingLinkRepository;
 import com.Coming.Backend.concert.repository.ConcertRepository;
 import com.Coming.Backend.concert.repository.SetlistRepository;
-import com.Coming.Backend.concert.repository.SetlistCacheRepository;
 import com.Coming.Backend.rating.dto.RatingSummary;
 import com.Coming.Backend.rating.entity.RatingTargetType;
 import com.Coming.Backend.rating.service.RatingService;
@@ -37,20 +36,27 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
 import java.util.Comparator;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.BinaryOperator;
 import java.util.stream.Collectors;
 
+import static com.Coming.Backend.concert.entity.ConcertStatus.ENDED;
 import static com.Coming.Backend.concert.entity.ConcertStatus.EXCLUDED;
+import static com.Coming.Backend.concert.entity.ConcertStatus.ONGOING;
 import static com.Coming.Backend.concert.entity.ConcertStatus.PENDING;
+import static com.Coming.Backend.concert.entity.ConcertStatus.UPCOMING;
 
 @Service
 @RequiredArgsConstructor
@@ -58,7 +64,10 @@ import static com.Coming.Backend.concert.entity.ConcertStatus.PENDING;
 public class ConcertService {
 
     private static final List<ConcertStatus> HIDDEN_STATUSES = List.of(EXCLUDED, PENDING);
+    private static final List<ConcertStatus> POPULAR_STATUSES = List.of(UPCOMING, ONGOING);
     private static final SetlistResponse EMPTY_SETLIST = new SetlistResponse(List.of(), null);
+    private static final int RECENT_SETLIST_EXTRA_CANDIDATES = 2;
+    private static final int RECENT_SETLIST_PREVIEW_TRACKS = 3;
 
     private final ConcertRepository concertRepository;
     private final ConcertArtistRepository concertArtistRepository;
@@ -68,17 +77,17 @@ public class ConcertService {
     private final UserConcertCalendarRepository userConcertCalendarRepository;
     private final UserFollowArtistRepository userFollowArtistRepository;
     private final SetlistRepository setlistRepository;
-    private final SetlistCacheRepository setlistCacheRepository;
-    private final SetlistFmClient setlistFmClient;
+    private final SetlistLoader setlistLoader;
     private final RatingService ratingService;
+    private final PlatformTransactionManager transactionManager;
 
     /**
-     * 예정·진행 중 공연을 우선 노출하고 이후 조회수 순으로 상위 10건의 인기 공연 목록을 반환한다.
+     * 예정·진행 중 공연을 조회수 순으로 최대 10건 반환한다. 모자라도 종료·취소 공연으로 채우지 않는다.
      *
      * @param userId 인증 사용자 ID (null이면 isInCalendar 전부 false)
      */
     public List<ConcertSummaryResponse> getPopularConcerts(Long userId) {
-        List<Concert> concerts = concertRepository.findTop10Popular(HIDDEN_STATUSES);
+        List<Concert> concerts = concertRepository.findTop10Popular(POPULAR_STATUSES);
         return toConcertSummaryList(concerts, userId);
     }
 
@@ -124,14 +133,58 @@ public class ConcertService {
             }
             return EMPTY_SETLIST;
         }
-        String setlistFmId = matched.get().getSetlistFmId();
-        Optional<SetlistResponse> cached = setlistCacheRepository.find(setlistFmId);
-        if (cached.isPresent()) {
-            return cached.get();
+        return setlistLoader.load(matched.get().getSetlistFmId());
+    }
+
+    /**
+     * 셋리스트가 매칭된 최근 종료 공연을 앞 3곡과 함께 최대 size건 반환한다. endDate DESC, id DESC 정렬.
+     * 곡이 없거나, 조회에 실패했거나, 제한 시간 안에 조회되지 않은 공연은 뺀다.
+     *
+     * @param userId 인증 사용자 ID (null이면 isInCalendar 전부 false)
+     */
+    // setlist.fm 응답을 기다리는 동안 DB 커넥션을 잡고 있지 않도록 트랜잭션 밖에서 실행한다.
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public List<RecentSetlistResponse> getRecentSetlists(int size, Long userId) {
+        List<Concert> candidates = concertRepository.findRecentWithSetlist(
+                ENDED, PageRequest.of(0, size + RECENT_SETLIST_EXTRA_CANDIDATES));
+        if (candidates.isEmpty()) {
+            return List.of();
         }
-        SetlistResponse fetched = setlistFmClient.getSetlist(setlistFmId).orElse(EMPTY_SETLIST);
-        setlistCacheRepository.save(setlistFmId, fetched);
-        return fetched;
+        Map<Long, SetlistResponse> setlists = setlistLoader.loadRecent(findLatestSetlistFmIds(candidates), size);
+        List<Concert> concerts = candidates.stream()
+                .filter(concert -> setlists.containsKey(concert.getId()))
+                .toList();
+        // 트랜잭션 없이 조회하면 첫 조회의 커넥션을 쥔 채 다음 조회가 커넥션을 하나 더 잡아 풀이 교착될 수 있다
+        TransactionTemplate readOnlyTransaction = new TransactionTemplate(transactionManager);
+        readOnlyTransaction.setReadOnly(true);
+        return readOnlyTransaction.execute(status -> toConcertSummaryList(concerts, userId)).stream()
+                .map(concert -> {
+                    SetlistResponse setlist = setlists.get(concert.id());
+                    return new RecentSetlistResponse(
+                            concert,
+                            setlist.tracks().size(),
+                            setlist.tracks().stream().limit(RECENT_SETLIST_PREVIEW_TRACKS).toList(),
+                            setlist.sourceUrl());
+                })
+                .toList();
+    }
+
+    /**
+     * 공연별로 가장 최근에 수집한 매칭의 setlist.fm ID를 후보 순서대로 반환한다. 키는 공연 ID.
+     */
+    private Map<Long, String> findLatestSetlistFmIds(List<Concert> candidates) {
+        List<Long> concertIds = candidates.stream().map(Concert::getId).toList();
+        Map<Long, Setlist> latestSetlists = setlistRepository.findByConcertIdIn(concertIds).stream()
+                .collect(Collectors.toMap(Setlist::getConcertId, setlist -> setlist,
+                        BinaryOperator.maxBy(Comparator.comparing(Setlist::getCollectedAt))));
+        Map<Long, String> setlistFmIds = new LinkedHashMap<>();
+        for (Long concertId : concertIds) {
+            Setlist matched = latestSetlists.get(concertId);
+            if (matched != null) {
+                setlistFmIds.put(concertId, matched.getSetlistFmId());
+            }
+        }
+        return setlistFmIds;
     }
 
     /**

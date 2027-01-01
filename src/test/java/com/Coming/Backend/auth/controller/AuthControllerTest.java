@@ -34,6 +34,7 @@ import com.Coming.Backend.common.exception.ErrorCode;
 import com.Coming.Backend.common.exception.GlobalExceptionHandler;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.Cookie;
+import java.time.LocalDateTime;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -65,6 +66,7 @@ class AuthControllerTest {
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     private static final Long USER_ID = 1L;
+    private static final LocalDateTime CREATED_AT = LocalDateTime.of(2026, 9, 8, 10, 0);
     private static final String ACCESS_TOKEN = "new-access-token";
 
     @BeforeEach
@@ -93,13 +95,15 @@ class AuthControllerTest {
     @Test
     void should_return_200_with_agreed_marketing_field_when_get_me() throws Exception {
         // given
-        given(authService.getMe(USER_ID)).willReturn(new MeResponse(USER_ID, "테스터", 1993, "USER", true, null, false));
+        given(authService.getMe(USER_ID)).willReturn(new MeResponse(USER_ID, "테스터", 1993, "USER", true, null, false, "google", CREATED_AT));
 
         // when & then
         mockMvc.perform(get("/api/auth/me").accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(USER_ID))
-                .andExpect(jsonPath("$.agreedMarketing").value(true));
+                .andExpect(jsonPath("$.agreedMarketing").value(true))
+                .andExpect(jsonPath("$.provider").value("google"))
+                .andExpect(jsonPath("$.createdAt").value("2026-09-08T10:00:00"));
     }
 
     // -------------------------------------------------------------------------
@@ -111,7 +115,7 @@ class AuthControllerTest {
         // given
         String url = "https://img.comingg.com/profiles/2026/12/a.webp";
         given(authService.updateProfileImage(USER_ID, url))
-                .willReturn(new MeResponse(USER_ID, "테스터", 1993, "USER", true, url, true));
+                .willReturn(new MeResponse(USER_ID, "테스터", 1993, "USER", true, url, true, "google", CREATED_AT));
 
         // when & then
         mockMvc.perform(put("/api/auth/me/profile-image")
@@ -150,7 +154,7 @@ class AuthControllerTest {
     void should_return_200_with_null_profile_image_url_when_delete_profile_image() throws Exception {
         // given
         given(authService.deleteProfileImage(USER_ID))
-                .willReturn(new MeResponse(USER_ID, "테스터", 1993, "USER", true, null, false));
+                .willReturn(new MeResponse(USER_ID, "테스터", 1993, "USER", true, null, false, "google", CREATED_AT));
 
         // when & then
         mockMvc.perform(delete("/api/auth/me/profile-image"))
