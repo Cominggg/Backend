@@ -21,6 +21,7 @@ import com.Coming.Backend.concert.repository.SetlistCacheRepository;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -341,6 +342,88 @@ class SetlistLoaderTest {
         assertThat(result).containsOnlyKeys(1L, 2L);
         verify(setlistCacheRepository, never()).find("fm-4");
         verify(setlistFmClient, never()).getSetlist("fm-4");
+    }
+
+    @Test
+    void should_continue_to_older_candidates_and_stop_when_size_is_filled() {
+        // given: 운영 사례처럼 4, 7, 8번째에만 곡이 있다
+        given(setlistFmClient.getSetlist(any())).willAnswer(invocation -> {
+            String id = invocation.getArgument(0);
+            return Set.of("fm-4", "fm-7", "fm-8").contains(id) ? Optional.of(buildTracks(1)) : Optional.empty();
+        });
+
+        // when
+        Map<Long, SetlistResponse> result = setlistLoader.loadRecent(candidates(1, 20), 3);
+
+        // then
+        assertThat(result.keySet()).containsExactly(4L, 7L, 8L);
+        verify(setlistFmClient, times(8)).getSetlist(any());
+        verify(setlistFmClient, never()).getSetlist("fm-9");
+    }
+
+    @Test
+    void should_call_only_size_candidates_when_first_ones_have_tracks() {
+        // given
+        given(setlistFmClient.getSetlist(any())).willReturn(Optional.of(buildTracks(1)));
+
+        // when
+        Map<Long, SetlistResponse> result = setlistLoader.loadRecent(candidates(1, 20), 3);
+
+        // then
+        assertThat(result.keySet()).containsExactly(1L, 2L, 3L);
+        verify(setlistFmClient, times(3)).getSetlist(any());
+    }
+
+    @Test
+    void should_return_only_found_when_all_candidates_are_not_enough() {
+        // given
+        given(setlistFmClient.getSetlist(any())).willReturn(Optional.empty());
+        willReturn(Optional.of(buildTracks(1))).given(setlistFmClient).getSetlist("fm-20");
+
+        // when
+        Map<Long, SetlistResponse> result = setlistLoader.loadRecent(candidates(1, 20), 3);
+
+        // then
+        assertThat(result).containsOnlyKeys(20L);
+        verify(setlistFmClient, times(20)).getSetlist(any());
+    }
+
+    @Test
+    void should_apply_deadline_to_whole_request_when_candidates_are_loaded_in_sequence() {
+        // given: 한 건에 1.5초씩 걸려 이어서 조회하면 4초 안에 다 볼 수 없다. fm-1만 곡이 있다
+        given(setlistFmClient.getSetlist(any())).willAnswer(invocation -> {
+            Thread.sleep(1_500);
+            return "fm-1".equals(invocation.getArgument(0)) ? Optional.of(buildTracks(1)) : Optional.empty();
+        });
+
+        // when
+        long start = System.nanoTime();
+        Map<Long, SetlistResponse> result = setlistLoader.loadRecent(candidates(1, 20), 3);
+
+        // then
+        assertThat(elapsedMillis(start)).isBetween(3_900L, 5_000L);
+        assertThat(result).containsOnlyKeys(1L);
+        // 마감 때 실행 중이던 2건까지만 호출하고, 끝까지 진행해 캐시를 채운다
+        verify(setlistCacheRepository, timeout(2_000).times(6)).save(any(), any());
+        verify(setlistFmClient, times(6)).getSetlist(any());
+    }
+
+    @Test
+    void should_retry_recently_failed_newer_candidate_when_older_ones_fill_size() {
+        // given: 한 번 실패한 최신 공연이 뒤 후보에 밀려 계속 빠지지 않아야 한다
+        given(setlistFmClient.getSetlist("fm-1"))
+                .willThrow(new SetlistUnavailableException())
+                .willReturn(Optional.of(buildTracks(1)));
+        setlistLoader.loadRecent(candidates(1, 1), 1);
+        ReflectionTestUtils.setField(setlistLoader, "recentBlockedUntil", System.nanoTime());
+        given(setlistFmClient.getSetlist("fm-2")).willReturn(Optional.of(buildTracks(2)));
+
+        // when
+        Map<Long, SetlistResponse> result = setlistLoader.loadRecent(candidates(1, 20), 1);
+
+        // then
+        assertThat(result).containsOnlyKeys(1L);
+        verify(setlistFmClient, never()).getSetlist("fm-3");
     }
 
     @Test

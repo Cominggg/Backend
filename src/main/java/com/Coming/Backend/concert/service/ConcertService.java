@@ -66,7 +66,7 @@ public class ConcertService {
     private static final List<ConcertStatus> HIDDEN_STATUSES = List.of(EXCLUDED, PENDING);
     private static final List<ConcertStatus> POPULAR_STATUSES = List.of(UPCOMING, ONGOING);
     private static final SetlistResponse EMPTY_SETLIST = new SetlistResponse(List.of(), null);
-    private static final int RECENT_SETLIST_EXTRA_CANDIDATES = 2;
+    private static final int RECENT_SETLIST_MAX_CANDIDATES = 20;
     private static final int RECENT_SETLIST_PREVIEW_TRACKS = 3;
 
     private final ConcertRepository concertRepository;
@@ -146,7 +146,7 @@ public class ConcertService {
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public List<RecentSetlistResponse> getRecentSetlists(int size, Long userId) {
         List<Concert> candidates = concertRepository.findRecentWithSetlist(
-                ENDED, PageRequest.of(0, size + RECENT_SETLIST_EXTRA_CANDIDATES));
+                ENDED, PageRequest.of(0, RECENT_SETLIST_MAX_CANDIDATES));
         if (candidates.isEmpty()) {
             return List.of();
         }

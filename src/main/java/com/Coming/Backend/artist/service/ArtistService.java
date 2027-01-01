@@ -22,7 +22,9 @@ import com.Coming.Backend.common.response.PageResponse;
 import com.Coming.Backend.common.util.LikeEscapeUtils;
 import com.Coming.Backend.concert.entity.Concert;
 import com.Coming.Backend.concert.entity.ConcertStatus;
+import com.Coming.Backend.concert.entity.Setlist;
 import com.Coming.Backend.concert.repository.ConcertRepository;
+import com.Coming.Backend.concert.repository.SetlistRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
@@ -59,6 +61,7 @@ public class ArtistService {
     private final ArtistUrlRepository artistUrlRepository;
     private final UserFollowArtistRepository userFollowArtistRepository;
     private final ConcertRepository concertRepository;
+    private final SetlistRepository setlistRepository;
     private final UserStatusValidator userStatusValidator;
 
     /**
@@ -205,6 +208,7 @@ public class ArtistService {
                 ? concertRepository.findAllByArtistId(artistId, CONCERT_HISTORY_START, HIDDEN_STATUSES, sorted)
                 : concertRepository.findAllByArtistIdAndStatusIn(artistId, statuses, CONCERT_HISTORY_START, sorted);
 
+        Set<Long> setlistConcertIds = findSetlistConcertIds(page.getContent());
         return PageResponse.from(page.map(concert -> new ArtistConcertResponse(
                 concert.getId(),
                 concert.getTitle(),
@@ -212,8 +216,18 @@ public class ArtistService {
                 concert.getEndDate(),
                 concert.getVenueName(),
                 concert.getPosterUrl(),
-                concert.getStatus().name()
+                concert.getStatus().name(),
+                setlistConcertIds.contains(concert.getId())
         )));
+    }
+
+    private Set<Long> findSetlistConcertIds(List<Concert> concerts) {
+        if (concerts.isEmpty()) {
+            return Set.of();
+        }
+        return setlistRepository.findByConcertIdIn(concerts.stream().map(Concert::getId).toList()).stream()
+                .map(Setlist::getConcertId)
+                .collect(Collectors.toSet());
     }
 
     /**
