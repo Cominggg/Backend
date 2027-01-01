@@ -382,7 +382,7 @@ class PostControllerTest {
     void should_return_200_with_page_response_when_getting_list() throws Exception {
         // given
         PostSummaryResponse summary = new PostSummaryResponse(
-                POST_ID, "IU", null, PostCategory.FREE, "제목", List.of(), null, 0L, 0L, LocalDateTime.now());
+                POST_ID, "IU", null, PostCategory.FREE, "제목", List.of(), null, 0L, 0L, 4L, LocalDateTime.now());
         PageResponse<PostSummaryResponse> pageResponse = new PageResponse<>(List.of(summary), 0, 20, 1, 1);
         given(postService.getList(isNull(), eq(0), eq(20))).willReturn(pageResponse);
 
@@ -391,6 +391,7 @@ class PostControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content").isArray())
                 .andExpect(jsonPath("$.content[0].id").value(POST_ID))
+                .andExpect(jsonPath("$.content[0].commentCount").value(4))
                 .andExpect(jsonPath("$.page").value(0))
                 .andExpect(jsonPath("$.size").value(20))
                 .andExpect(jsonPath("$.totalElements").value(1));
@@ -402,7 +403,7 @@ class PostControllerTest {
         PostSummaryResponse summary = new PostSummaryResponse(
                 POST_ID, "IU", null, PostCategory.REVIEW, "콘서트 후기",
                 List.of(new PostEntityTagResponse(EntityType.CONCERT, CONCERT_ID, "HER", "KSPO DOME", null, null)),
-                CONCERT_ID, 0L, 0L, LocalDateTime.now());
+                CONCERT_ID, 0L, 0L, 4L, LocalDateTime.now());
         PageResponse<PostSummaryResponse> pageResponse = new PageResponse<>(List.of(summary), 0, 20, 1, 1);
         given(postService.getList(isNull(), eq(0), eq(20))).willReturn(pageResponse);
 
@@ -420,7 +421,7 @@ class PostControllerTest {
     void should_return_200_with_popular_posts_when_default_params_given() throws Exception {
         // given
         PostSummaryResponse summary = new PostSummaryResponse(
-                POST_ID, "IU", null, PostCategory.FREE, "인기 게시글", List.of(), null, 10L, 0L, LocalDateTime.now());
+                POST_ID, "IU", null, PostCategory.FREE, "인기 게시글", List.of(), null, 10L, 0L, 4L, LocalDateTime.now());
         given(postService.getPopular(eq(7), eq(5))).willReturn(List.of(summary));
 
         // when & then
@@ -439,7 +440,7 @@ class PostControllerTest {
     void should_return_200_with_page_response_when_getting_popular_board_with_default_params() throws Exception {
         // given
         PostSummaryResponse summary = new PostSummaryResponse(
-                POST_ID, "IU", null, PostCategory.FREE, "인기글", List.of(), null, 10L, 0L, LocalDateTime.now());
+                POST_ID, "IU", null, PostCategory.FREE, "인기글", List.of(), null, 10L, 0L, 4L, LocalDateTime.now());
         PageResponse<PostSummaryResponse> pageResponse = new PageResponse<>(List.of(summary), 0, 20, 1, 1);
         given(postService.getPopularBoard(eq(0), eq(20))).willReturn(pageResponse);
 

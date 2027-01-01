@@ -12,8 +12,10 @@ import com.Coming.Backend.concert.entity.Concert;
 import com.Coming.Backend.concert.dto.ConcertArtistDto;
 import com.Coming.Backend.concert.entity.ConcertArtist;
 import com.Coming.Backend.concert.entity.ConcertStatus;
+import com.Coming.Backend.concert.entity.Setlist;
 import com.Coming.Backend.concert.repository.ConcertArtistRepository;
 import com.Coming.Backend.concert.repository.ConcertRepository;
+import com.Coming.Backend.concert.repository.SetlistRepository;
 import com.Coming.Backend.inquiry.entity.InquiryStatus;
 import com.Coming.Backend.inquiry.repository.InquiryRepository;
 import com.Coming.Backend.user.dto.ConcertHistoryResponse;
@@ -48,6 +50,7 @@ public class UserService {
 
     private final ConcertRepository concertRepository;
     private final ConcertArtistRepository concertArtistRepository;
+    private final SetlistRepository setlistRepository;
     private final ArtistRepository artistRepository;
     private final ArtistAliasRepository artistAliasRepository;
     private final UserFollowArtistRepository userFollowArtistRepository;
@@ -88,6 +91,9 @@ public class UserService {
         Set<Long> artistIds = concertToArtistIds.values().stream().flatMap(List::stream).collect(Collectors.toSet());
         Map<Long, String> artistNameMap = buildArtistNameMap(artistIds);
         Map<Long, String> koreanNameMap = buildKoreanNameMap(List.copyOf(artistIds));
+        Set<Long> setlistConcertIds = setlistRepository.findByConcertIdIn(concertIds).stream()
+                .map(Setlist::getConcertId)
+                .collect(Collectors.toSet());
         return concerts.stream().map(concert -> {
             List<ConcertArtistDto> artists = concertToArtistIds.getOrDefault(concert.getId(), List.of()).stream()
                     .map(id -> new ConcertArtistDto(id, artistNameMap.get(id), koreanNameMap.get(id)))
@@ -100,7 +106,8 @@ public class UserService {
                     concert.getEndDate(),
                     concert.getVenueName(),
                     concert.getPosterUrl(),
-                    concert.getStatus().name()
+                    concert.getStatus().name(),
+                    setlistConcertIds.contains(concert.getId())
             );
         }).toList();
     }

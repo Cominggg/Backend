@@ -199,6 +199,7 @@ public class PostService {
                     visibleCoverConcertId(post, tags),
                     post.getRecommendCount(),
                     post.getViewCount(),
+                    post.getCommentCount(),
                     post.getCreatedAt()
             );
         }).toList();

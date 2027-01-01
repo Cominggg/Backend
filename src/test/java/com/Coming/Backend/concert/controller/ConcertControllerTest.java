@@ -19,6 +19,8 @@ import com.Coming.Backend.common.exception.GlobalExceptionHandler;
 import com.Coming.Backend.common.response.PageResponse;
 import com.Coming.Backend.concert.dto.ArtistSummary;
 import com.Coming.Backend.concert.dto.ConcertSummaryResponse;
+import com.Coming.Backend.concert.dto.RecentSetlistResponse;
+import com.Coming.Backend.concert.dto.SetlistTrackDto;
 import com.Coming.Backend.concert.entity.ConcertStatus;
 import com.Coming.Backend.concert.exception.ConcertNotFoundException;
 import com.Coming.Backend.concert.service.ConcertService;
@@ -33,6 +35,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -364,5 +368,49 @@ class ConcertControllerTest {
         mockMvc.perform(delete("/api/concerts/{id}/rating", CONCERT_ID))
                 .andExpect(status().isOk());
         verify(ratingService).delete(eq(USER_ID), eq(RatingTargetType.CONCERT), eq(CONCERT_ID));
+    }
+
+    // -------------------------------------------------------------------------
+    // GET /api/concerts/setlists/recent
+    // -------------------------------------------------------------------------
+
+    @Test
+    void should_return_recent_setlists_with_default_size_when_size_not_given() throws Exception {
+        // given
+        given(concertService.getRecentSetlists(3, null)).willReturn(List.of(new RecentSetlistResponse(
+                buildSummary(CONCERT_ID, "ZAZEN BOYS 내한", "ZAZEN BOYS"), 21,
+                List.of(new SetlistTrackDto(1, "DANBIRA")), "https://www.setlist.fm/setlist/1.html")));
+
+        // when & then
+        mockMvc.perform(get("/api/concerts/setlists/recent"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].concert.id").value(CONCERT_ID))
+                .andExpect(jsonPath("$[0].trackCount").value(21))
+                .andExpect(jsonPath("$[0].previewTracks[0].order").value(1))
+                .andExpect(jsonPath("$[0].previewTracks[0].title").value("DANBIRA"))
+                .andExpect(jsonPath("$[0].sourceUrl").value("https://www.setlist.fm/setlist/1.html"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 10})
+    void should_return_200_when_recent_setlists_size_is_on_boundary(int size) throws Exception {
+        // given
+        given(concertService.getRecentSetlists(size, null)).willReturn(List.of());
+
+        // when & then
+        mockMvc.perform(get("/api/concerts/setlists/recent").param("size", String.valueOf(size)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isEmpty());
+        verify(concertService).getRecentSetlists(size, null);
+    }
+
+    @Test
+    void should_return_400_when_recent_setlists_size_is_not_a_number() throws Exception {
+        // when & then
+        mockMvc.perform(get("/api/concerts/setlists/recent").param("size", "abc"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+        verifyNoInteractions(concertService);
     }
 }
